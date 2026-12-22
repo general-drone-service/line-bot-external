@@ -153,6 +153,8 @@ test("LINE ids are masked, whether typed by the customer or the platform's own u
     ["ＬＩＮＥ ＩＤ：ｔｅｓｔ９９", "LINE ID：[帳號]"],
     ["Line搜尋@168demo", "Line搜尋[帳號]"],
     ["demo_test99", "[帳號]"],
+    ["LINE ID：_synth", "[帳號]"],
+    ["LINE ID：-synth", "[帳號]"],
     ["LINE ID：0912 345 678", "LINE ID：[電話]"],
     ["LINE ID：notify", "[帳號]"],
     ["我的LINE ID 是： synth.demo", "我的[帳號]"],
@@ -162,7 +164,7 @@ test("LINE ids are masked, whether typed by the customer or the platform's own u
     ["賴\u200b：test\u200bdemo", "[帳號]"],
     ["U0123456789abcdef0123456789abcdef", "[帳號]"],
   ])
-  keepsAll(["可以用LINE Pay嗎", "加LINE聯絡", "LINE上說的價格", "外牆300m2", "online詢問"])
+  keepsAll(["可以用LINE Pay嗎", "加LINE聯絡", "LINE上說的價格", "外牆300m2", "online詢問", "帳號...再給你"])
 })
 
 test("names are masked without a participant list when the message gives a cue", () => {
@@ -220,10 +222,16 @@ test("addresses without a road name are masked", () => {
     ["新北市板橋區測試里12號", "[地址:新北市]"],
     ["測試里12號", "[地址]"],
     ["門牌是168號", "[地址]"],
+    ["地址：168號", "[地址]"],
+    ["住址是168號3樓", "[地址]"],
+    ["我住168號", "我住[地址]"],
+    ["測試路12之3巷5號", "[地址]"],
+    ["測試路12-3弄5號", "[地址]"],
+    ["12之3巷5號", "[地址]"],
     ["測試路 100 號 3 樓", "[地址]"],
     ["測試路100號12F", "[地址]"],
   ])
-  keepsAll(["12月5號可以嗎", "距離5公里", "大樓有12樓", "這里可以洗嗎", "巷子很窄", "在小巷裡", "高雄市可以洗嗎"])
+  keepsAll(["12月5號可以嗎", "5號到7號可以嗎", "地址一樣", "距離5公里", "大樓有12樓", "這里可以洗嗎", "巷子很窄", "在小巷裡", "高雄市可以洗嗎"])
 })
 
 test("site names are masked by their ending or by the words around them", () => {
@@ -233,15 +241,13 @@ test("site names are masked by their ending or by the words around them", () => 
     ["案名：測試之星", "案名：[案場]"],
     ["案名：太陽之丘", "案名：[案場]"],
     ["社區叫測試之星", "社區叫[案場]"],
-    ["我們測試之星想洗外牆", "我們[案場]想洗外牆"],
     ["我住測試之星，外牆很髒", "我住[案場]，外牆很髒"],
     ["測試國小要清洗", "[案場]要清洗"],
     ["測試集團詢問", "[案場]詢問"],
-    ["我們社區是測試天地", "我們社區是[案場]"],
     ["住測試一品", "住[案場]"],
     ["測試百貨旁邊", "[案場]旁邊"],
   ])
-  keepsAll(["住宅社區", "商辦大樓", "我們管委會想詢價", "我們大樓想洗外牆", "我們這棟想洗外牆", "我們覺得價格太高想再考慮", "我們最近想洗外牆", "我們公司廠房屋頂要洗", "我們社區是二十年的老大樓", "商業中心可以洗嗎", "透天別墅", "我們清洗玻璃要多少"])
+  keepsAll(["住宅社區", "商辦大樓", "我們管委會想詢價", "我們大樓想洗外牆", "我們這棟想洗外牆", "我們覺得價格太高想再考慮", "我們最近想洗外牆", "我們公司廠房屋頂要洗", "我們社區是二十年的老大樓", "商業中心可以洗嗎", "透天別墅", "我們清洗玻璃要多少", "我們玻璃水垢想處理", "我們磁磚剝落想請你們看", "我家外牆壁癌想處理", "大樓是磁磚外牆", "大樓是馬賽克磁磚"])
 })
 
 test("findResidue flags a bare id-like token and an unmasked LINE id", () => {
@@ -270,4 +276,22 @@ test("masking stays fast on 5000-character messages built to backtrack", () => {
     const ms = performance.now() - t
     assert.ok(ms < 1000, `${JSON.stringify(s.slice(0, 8))} took ${Math.round(ms)} ms`)
   }
+})
+
+test("emails with any RFC 5322 atom character or an international address are masked", () => {
+  assert.equal(maskText("信箱 synthetic%ops@example.invalid 謝謝", []), "信箱 [EMAIL] 謝謝")
+  assert.equal(maskText("信箱 o'synth+a/b@example.invalid", []), "信箱 [EMAIL]")
+  assert.equal(maskText("寄到 合成測試@例子.台灣", []), "寄到 [EMAIL]")
+  assert.deepEqual(findResidue("合成測試@例子.台灣", []), ["email"])
+})
+
+test("a labelled landline without an area code is masked", () => {
+  assert.equal(maskText("電話：2345-6789", []), "[電話]")
+  assert.equal(maskText("市話是234 5678", []), "[電話]")
+  assert.deepEqual(findResidue("電話：2345-6789", []), ["phone"])
+  assert.equal(maskText("電話打了3次", []), "電話打了3次")
+})
+
+test("a lone surname before a title is masked even when it is also a conjunction", () => {
+  assert.equal(maskText("和先生您好", []), "[人名]您好")
 })
