@@ -167,7 +167,7 @@ function start(args: string[]) {
   return { child, done: new Promise<{ status: number | null; output: string }>((resolve) => child.on("close", (status) => resolve({ status, output }))) }
 }
 /** Runs it on `input` with a new output folder. */
-async function run(input: string, { from = "2026-01", to = "2026-01" } = {}) {
+async function run(input: string | Buffer, { from = "2026-01", to = "2026-01" } = {}) {
   const dir = tempDir()
   try {
     const folder = path.join(dir, "out")
@@ -238,6 +238,37 @@ test("incomplete or malformed input publishes nothing", () => {
   assert.deepEqual(inProcess(() => good, { period: { from: "2026-01", to: "2099-01" } }).outcome, "failed", "month not over yet")
 })
 
+test("a line must be exactly what JSON.stringify prints", () => {
+  // Written by hand: JSON.stringify cannot produce these.
+  const good = pipe(marked)
+  const swap = (from: string, to: string) => {
+    assert.ok(good.includes(from), from)
+    return good.replace(from, to)
+  }
+  const cases: [name: string, input: string][] = [
+    ["field twice in a row", swap('"role":"user"', '"role":"x","role":"user"')],
+    ["field twice in the end line", swap('{"end":true', '{"end":false,"end":true')],
+    ["count twice", swap('"rows":12', '"rows":11,"rows":12')],
+    ["count that rounds to the right number", swap('"rows":12', '"rows":12.0000000000000001')],
+    ["count as an exponent", swap('"rows":12', '"rows":1.2e1')],
+    ["spaces", swap('{"end":true,', '{"end": true, ')],
+    ["lower-case t and z", swap("2026-01-10T12:00:00Z", "2026-01-10t12:00:00z")],
+  ]
+  for (const [name, input] of cases) assert.deepEqual(inProcess(() => input), { outcome: "threw", files: {} }, name)
+})
+
+test("damaged UTF-8 fails instead of merging customers", async () => {
+  const end = Buffer.from(JSON.stringify({ end: true, rows: 12 }) + "\n")
+  const damaged = [0xff, 0xfe].map((byte) => {
+    const line = Buffer.from(JSON.stringify(row("?", "請問價格")) + "\n")
+    line[line.indexOf("?")] = byte
+    return line
+  })
+  const tenRows = crowd(10, "請問價格").map((r) => Buffer.from(JSON.stringify(r) + "\n"))
+  const r = await run(Buffer.concat([...tenRows, ...damaged, end]))
+  assert.deepEqual([r.status, r.output, r.files], [1, "feedback-report: failed\n", {}])
+})
+
 test("a failing command prints a fixed code and none of the customer's text", async () => {
   const good = pipe(marked)
   const [notJson, cut, badMonth, few] = await Promise.all([run(MARK + "\n" + good), run(good.slice(0, good.length / 2)), run(good, { from: MARK }), run(pipe(marked.slice(0, 9)))])
@@ -252,6 +283,8 @@ test("a run stops, leaving the folder alone, unless the next month follows the r
     ["partial overlap", "already-published", ["2025-11_2026-01.md"], "2026-01", "2026-02"],
     ["month inside a longer one", "already-published", ["2026-01_2026-03.md"], "2026-02", "2026-02"],
     ["month skipped", "history-mismatch", [JAN_FILE], "2026-03", "2026-03"],
+    ["month before the first report", "history-mismatch", ["2026-02_2026-02.md"], "2026-01", "2026-01"],
+    ["month before the first report, not adjacent", "history-mismatch", [JAN_FILE], "2025-10", "2025-11"],
     ["earlier report missing", "history-mismatch", ["2025-10_2025-10.md", "2025-12_2025-12.md"], "2026-01", "2026-01"],
     ["reports overlap", "history-mismatch", ["2025-10_2025-12.md", "2025-12_2025-12.md"], "2026-01", "2026-01"],
     ["reversed name", "history-mismatch", ["2025-12_2025-11.md"], "2026-01", "2026-01"],

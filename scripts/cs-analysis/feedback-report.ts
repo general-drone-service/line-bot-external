@@ -65,11 +65,11 @@ const ROW: Shape = {
 }
 const END: Shape = { end: (v) => v === true, rows: Number.isInteger }
 
-/** Parses one line that must have exactly the fields of `shape`. */
+/** Parses one line that must have exactly the fields of `shape`. Printing it back shows what JSON.parse hides: repeated fields, rounded numbers. */
 function parseLine(line: string, shape: Shape) {
   const value = JSON.parse(line)
   const fields = Object.keys(shape)
-  if (Object.keys(value).length !== fields.length || !fields.every((f) => Object.hasOwn(value, f) && shape[f](value[f]))) throw new Error("bad line")
+  if (JSON.stringify(value) !== line || Object.keys(value).length !== fields.length || !fields.every((f) => Object.hasOwn(value, f) && shape[f](value[f]))) throw new Error("bad line")
   return value
 }
 
@@ -124,11 +124,11 @@ const nextMonth = (month: string) => {
  * The file names in `outDir` are the record of what was published. Two reports sharing a month could be subtracted
  * from each other, so months must follow on without overlap or gap, and any other file stops the program.
  */
-function checkHistory(names: string[], { from }: Period): "ok" | "already-published" | "history-mismatch" {
+function checkHistory(names: string[], { from, to }: Period): "ok" | "already-published" | "history-mismatch" {
   const periods = names.sort().map((f) => REPORT_FILE.exec(f))
   if (!periods.every((m, i) => m && m[1] <= m[2] && (i === 0 || m[1] === nextMonth(periods[i - 1]![2])))) return "history-mismatch"
+  if (periods.some((m) => m![1] <= to && from <= m![2])) return "already-published"
   const last = periods.at(-1)?.[2]
-  if (last && from <= last) return "already-published"
   return !last || from === nextMonth(last) ? "ok" : "history-mismatch"
 }
 
