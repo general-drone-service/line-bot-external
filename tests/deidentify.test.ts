@@ -4,7 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { deidentifyThreads, findResidue, fixMetaText, maskText, type MetaThread } from "../scripts/cs-analysis/deidentify"
+import { deidentifyThreads, findResidue, fixMetaText, isQuoteSafe, maskText, type MetaThread } from "../scripts/cs-analysis/deidentify"
 
 // All names, numbers and addresses below are synthetic.
 
@@ -145,14 +145,19 @@ const keepsAll = (cases: string[]) => {
 
 test("LINE ids are masked, whether typed by the customer or the platform's own user id", () => {
   masksAll([
-    ["我的LINE ID是 abc_test99 加我", "我的[帳號] 加我"],
+    ["我的LINE ID是 abc_test99 加我", "我的LINE ID是 [帳號] 加我"],
     ["賴 id: test.demo", "[帳號]"],
     ["line：testdemo", "[帳號]"],
     ["加我賴 testdemo", "加我[帳號]"],
     ["ID testdemo", "[帳號]"],
-    ["ＬＩＮＥ ＩＤ：ｔｅｓｔ９９", "[帳號]"],
+    ["ＬＩＮＥ ＩＤ：ｔｅｓｔ９９", "LINE ID：[帳號]"],
     ["Line搜尋@168demo", "[帳號]"],
     ["demo_test99", "[帳號]"],
+    ["LINE ID：0912 345 678", "LINE ID：[電話]"],
+    ["LINE ID：notify", "[帳號]"],
+    ["加我 @synth_22", "加我 [帳號]"],
+    ["匯款帳號 123-456-7890", "匯款[帳號]"],
+    ["賴\u200b：test\u200bdemo", "[帳號]"],
     ["U0123456789abcdef0123456789abcdef", "[帳號]"],
   ])
   keepsAll(["可以用LINE Pay嗎", "加LINE聯絡", "LINE上說的價格", "外牆300m2", "online詢問"])
@@ -169,6 +174,8 @@ test("names are masked without a participant list when the message gives a cue",
     ["聯絡人：王小明", "聯絡人：[人名]"],
     ["姓名 Amy Lin", "姓名 [人名]"],
     ["我叫Amy", "我叫[人名]"],
+    ["我叫做測試元", "我叫做[人名]"],
+    ["姓名是王小明", "姓名是[人名]"],
     ["王小明 0912345678", "[人名] [電話]"],
     ["0912345678 王小明", "[電話] [人名]"],
     ["王小明", "[人名]"],
@@ -186,6 +193,10 @@ test("names are masked without a participant list when the message gives a cue",
     ["打給我太太林小美", "打給我太太[人名]"],
     ["Amy Lin 0911222333", "[人名] [電話]"],
     ["0911.222.333", "[電話]"],
+    ["0911–222–333", "[電話]"],
+    ["0911  222  333", "[電話]"],
+    ["(0911)222333", "[電話]"],
+    ["886911222333", "[電話]"],
     ["手機零九一一二二二三三三", "手機[電話]"],
     ["電話０９１２３４５６７８", "電話[電話]"],
   ])
@@ -204,6 +215,11 @@ test("addresses without a road name are masked", () => {
     ["測試段123之4地號", "[地址]"],
     ["台北市測試里5鄰12號", "[地址:台北市]"],
     ["住測試名人巷", "住[地址]"],
+    ["新北市板橋區測試里12號", "[地址:新北市]"],
+    ["測試里12號", "[地址]"],
+    ["門牌是168號", "[地址]"],
+    ["測試路 100 號 3 樓", "[地址]"],
+    ["測試路100號12F", "[地址]"],
   ])
   keepsAll(["12月5號可以嗎", "距離5公里", "大樓有12樓", "這里可以洗嗎", "巷子很窄", "在小巷裡", "高雄市可以洗嗎"])
 })
@@ -213,6 +229,7 @@ test("site names are masked by their ending or by the words around them", () => 
     ["我們幸福花園想洗外牆", "我們[案場]想洗外牆"],
     ["幸福社區管委會想詢價", "[案場]想詢價"],
     ["案名：測試之星", "案名：[案場]"],
+    ["案名：太陽之丘", "案名：[案場]"],
     ["社區叫測試之星", "社區叫[案場]"],
     ["我們測試之星想洗外牆", "我們[案場]想洗外牆"],
     ["我住測試之星，外牆很髒", "我住[案場]，外牆很髒"],
@@ -222,10 +239,47 @@ test("site names are masked by their ending or by the words around them", () => 
     ["住測試一品", "住[案場]"],
     ["測試百貨旁邊", "[案場]旁邊"],
   ])
-  keepsAll(["住宅社區", "商辦大樓", "我們管委會想詢價", "我們大樓想洗外牆", "我們這棟想洗外牆", "我們覺得價格太高想再考慮", "我們最近想洗外牆", "我們公司廠房屋頂要洗", "我們社區是二十年的老大樓", "商業中心可以洗嗎", "透天別墅"])
+  keepsAll(["住宅社區", "商辦大樓", "我們管委會想詢價", "我們大樓想洗外牆", "我們這棟想洗外牆", "我們覺得價格太高想再考慮", "我們最近想洗外牆", "我們公司廠房屋頂要洗", "我們社區是二十年的老大樓", "商業中心可以洗嗎", "透天別墅", "我們清洗玻璃要多少"])
 })
 
 test("findResidue flags a bare id-like token and an unmasked LINE id", () => {
   assert.deepEqual(findResidue("我的LINE ID是 testdemo", []), ["account"])
   assert.deepEqual(findResidue("找 demo_test99", []), ["account"])
+})
+
+test("a participant's full-width name is masked and reported like the half-width one", () => {
+  assert.equal(maskText("歡迎聯絡Ａｍｙ", ["Ａｍｙ"]), "歡迎聯絡[人名]")
+  assert.equal(maskText("歡迎聯絡Amy", ["Ａｍｙ"]), "歡迎聯絡[人名]")
+  assert.deepEqual(findResidue("歡迎聯絡Ａｍｙ", ["Ａｍｙ"]), ["name"])
+})
+
+test("findResidue recognises every address form maskText supports", () => {
+  for (const s of ["168號3樓", "測試里5鄰12號", "門牌是168號", "測試路 100 號", "新北市板橋區"]) assert.deepEqual(findResidue(s, []), ["address"], s)
+})
+
+test("masking stays fast on 5000-character messages built to backtrack", () => {
+  const n = 5000
+  const inputs = ["LINE" + " ".repeat(n) + "。", "LINE ID" + " \t".repeat(n / 2) + "。"]
+  for (const unit of ["一", "1", "a", "王", "測", "里", "0-", "一 ", "LINE ", "我們", "[電話]", "@a", "路"]) inputs.push(unit.repeat(n / unit.length))
+  for (const s of inputs) {
+    const t = performance.now()
+    maskText(s, ["王小明"])
+    findResidue(s, ["王小明"])
+    const ms = performance.now() - t
+    assert.ok(ms < 1500, `${JSON.stringify(s.slice(0, 8))} took ${Math.round(ms)} ms`)
+  }
+})
+
+test("isQuoteSafe drops any sentence that could hold a phone, account, email or house number", () => {
+  const ids = ["0912345678", "0912 345 678", "０９１２３４５６７８", "九一二三四五六七八", "零九一二 三四五 六七八", "①②③④", "testdemo", "ｔｅｓｔ", "@synth", "a@b.co", "168號", "十二號", "三樓", "測試路", "新北市板橋區", "壹貳參肆", "零九、一二、三四", "тест"]
+  for (const id of ids) {
+    assert.equal(isQuoteSafe(`想請問清洗價格${id}`), false, id)
+    assert.equal(isQuoteSafe(`${id}想請問清洗價格`), false, id)
+  }
+  assert.equal(isQuoteSafe("我叫王小明想問價格"), false)
+  assert.equal(isQuoteSafe("幸福花園社區想問價格"), false)
+  assert.equal(isQuoteSafe("找測試元詢問清洗價格", ["測試元"]), false)
+  assert.equal(isQuoteSafe("多少錢"), false)
+  assert.equal(isQuoteSafe("想問價格".repeat(11)), false)
+  for (const s of ["可以先給一個大概的價格嗎", "會不會很吵影響住戶？", "上次洗完還是有水痕，很失望"]) assert.equal(isQuoteSafe(s), true, s)
 })

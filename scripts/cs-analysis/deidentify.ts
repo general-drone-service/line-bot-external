@@ -47,13 +47,16 @@ export function fixMetaText(s: string): string {
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
 const URL_RE = /https?:\/\/[!-~]+/g
-const PHONE = /(?<!\d)(?:\+886[-.\s]?|\(0\d{1,2}\)\s?|0)\d{1,4}(?:[-.\s]?\d{3,4}){1,2}(?!\d)|[〇零一二三四五六七八九]{8,}/g
+const PHONE = /(?<!\d)(?:\+?886[-.\s]?|\(0\d{1,3}\)\s?|0)\d{1,4}(?:[-.\s]?\d{3,4}){1,2}(?!\d)|(?<!\d)9\d{8}(?!\d)|[〇零一二三四五六七八九]{8,}/g
 const NATIONAL_ID = /[A-Z][12]\d{8}/g
 const EIGHT_DIGITS = /(?<!\d)\d{8}(?!\d)/g
 // The platform's own user, group and room ids.
 const LINE_USER_ID = /(?<![A-Za-z0-9])[UCR][0-9a-f]{32}(?![A-Za-z0-9])/gi
-// An id the customer typed after "LINE"/"賴"/"ID". Over-masks an English word there; "LINE Pay" and the like are kept.
-const LINE_ID_CUED = /(?<![A-Za-z])(?:(?:line|賴)\s*的?\s*(?:id|帳號)?|id)\s*(?:是|為|叫|[:：=]|加|搜尋)*\s*@?(?!(?:pay|bot|app|official|notify|today)(?![\w.-]))[A-Za-z0-9][\w.-]{3,19}/gi
+// After an explicit "ID"/"帳號" any token is an account, even a product name.
+const ACCOUNT_LABELLED = /(?<![A-Za-z])(?:(?:line|賴)\s?的?\s?)?(?:id|帳號)\s?(?:就?是|為|叫|[:：=])?\s?@?[A-Za-z0-9][\w.-]{3,19}/gi
+// After "LINE"/"賴" alone, over-masks an English word but keeps "LINE Pay" and the like.
+const LINE_ID_CUED = /(?<![A-Za-z])(?:line|賴)\s?的?\s?(?:是|為|叫|[:：=]|加|搜尋?)?\s?(?!(?:pay|bot|app|official|notify|today)(?![\w.-]))[A-Za-z0-9][\w.-]{3,19}/gi
+const AT_ID = /(?<![\w.])@[A-Za-z0-9][\w.-]{2,19}/g
 // An id sent on its own: starts with a letter and has a digit or underscore, so sizes ("300m2") stay.
 const ID_LIKE = /(?<![\w.@-])(?=[A-Za-z][A-Za-z.-]*[\d_])[A-Za-z][\w.-]{4,19}(?![\w.-])/g
 const MONEY = /(?:NT\$|\$)\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:萬|元|塊)/g
@@ -61,24 +64,26 @@ const COUNTY = "((?:臺北|台北|新北|桃園|臺中|台中|臺南|台南|高�
 const CJK = "\\u4e00-\\u9fff"
 const NUM = `[\\d〇零一二三四五六七八九十百千]+`
 const NO = `${NUM}(?:[-之]${NUM})?`
+// House number parts in order; customers put spaces around the digits.
+const HOUSE = `(?:\\s?${NUM}\\s?巷)?(?:\\s?${NUM}\\s?弄)?(?:\\s?${NO}\\s?號(?:之${NUM})?)?(?:\\s?${NUM}\\s?[樓Ff](?:之${NUM})?)?`
 // shortcut: without a county the road name can swallow up to 4 preceding words; upgrade if that hurts classification.
 const ADDRESS = new RegExp(
-  `(?:${COUNTY})?(?:[${CJK}]{1,3}[區鄉鎮市])?[${CJK}\\d]{1,4}?(?:路(?!權)|街|大道)(?:${NUM}段)?(?:${NO}巷)?(?:${NO}弄)?(?:${NO}號(?:之${NUM})?)?(?:${NUM}樓(?:之${NUM})?)?`,
+  `(?:${COUNTY})?(?:[${CJK}]{1,3}[區鄉鎮市])?[${CJK}\\d]{1,4}?(?:路(?!權)|街|大道)(?:\\s?${NUM}\\s?段)?${HOUSE}`,
   "g",
 )
-// Without a county the village needs a neighbourhood number or a district: "這里" and "公里" are not villages.
-const HOUSE = `(?:${NUM}巷)?(?:${NUM}弄)?(?:${NO}號(?:之${NUM})?)?(?:${NUM}樓(?:之${NUM})?)?`
+// Without a county the village needs a number or a district: "這里" and "公里" are not villages.
 const ADDRESS_NO_ROAD = new RegExp(
   [
-    `${COUNTY}(?:[${CJK}]{1,3}?[區鄉鎮市])?(?:[${CJK}]{1,3}?[里村])?${NUM}鄰${HOUSE}`,
-    `${COUNTY}[${CJK}]{1,3}?[區鄉鎮市](?:[${CJK}]{2,3}?[里村])?`,
-    `[${CJK}]{2}[區鄉鎮市][${CJK}]{2,3}?[里村](?:${NUM}鄰)?${HOUSE}`,
-    `(?:(?![住在是])[${CJK}]){2,3}[里村]${NUM}鄰${HOUSE}`,
-    `${NUM}鄰${HOUSE}`,
-    `${NUM}[巷弄]${HOUSE}`,
+    `${COUNTY}(?:[${CJK}]{1,3}?[區鄉鎮市])?(?:[${CJK}]{1,3}?[里村])?\\s?${NUM}\\s?鄰${HOUSE}`,
+    `${COUNTY}[${CJK}]{1,3}?[區鄉鎮市](?:[${CJK}]{2,3}?[里村])?${HOUSE}`,
+    `[${CJK}]{2}[區鄉鎮市][${CJK}]{2,3}?[里村](?:\\s?${NUM}\\s?鄰)?${HOUSE}`,
+    `(?:(?![住在是])[${CJK}]){2,3}[里村區鄉鎮](?:\\s?${NUM}\\s?鄰${HOUSE}|\\s?${NO}\\s?號${HOUSE})`,
+    `門牌(?:號碼?)?\\s?[是為:：]?\\s?${NO}\\s?號?${HOUSE}`,
+    `${NUM}\\s?鄰${HOUSE}`,
+    `${NUM}\\s?[巷弄]${HOUSE}`,
     `(?:(?![這那條小窄的在是後])[${CJK}]){2,4}巷(?!子|道|口)${HOUSE}`,
-    `${NO}號${NUM}樓(?:之${NUM})?`,
-    `[${CJK}]{2,4}段(?:[${CJK}]{1,4}小段)?${NO}地號`,
+    `${NO}\\s?號(?:之${NUM})?\\s?${NUM}\\s?[樓Ff](?:之${NUM})?`,
+    `[${CJK}]{2,4}段(?:[${CJK}]{1,4}小段)?\\s?${NO}\\s?地號`,
   ].join("|"),
   "g",
 )
@@ -91,10 +96,10 @@ const HONORIFIC = new RegExp(
   `${NOT_A_NAME}${SURNAME}[${CJK}]{0,2}?(?:先生|小姐|女士|太太|經理|主委|總幹事|董事長|總經理|主任|協理|副總|老闆|師傅|老師|媽媽|大哥|大姐|大姊|阿姨)|${SURNAME}(?:董(?!事)|總(?![共價計額統幹]))|(?![我你您他她是的問請找位和跟])[${CJK}](?:先生|小姐|女士|太太|經理|主委|總幹事|董事長|總經理|主任|協理|副總|老闆)`,
   "g",
 )
-// shortcut: a name with no cue in the middle of a sentence ("王小明說可以") is missed; quotes need a human check.
+// shortcut: a name with no cue in the middle of a sentence ("王小明說可以") is missed; see isQuoteSafe for what may be quoted.
 const NAME_CUED = new RegExp(
   [
-    `(?<=我叫做?|名字[是叫]|(?:姓名|聯絡人|聯繫人|連絡人)(?:[是為]|[:：])?\\s*)(?:${SURNAME}[${CJK}]{1,2}|(?!不)[${CJK}]{2,3}|[A-Za-z]{2,20}(?: [A-Za-z]{2,20})?)`,
+    `(?<=我叫做|我叫|名字叫做|名字[是叫]|(?:姓名|聯絡人|聯繫人|連絡人)(?:[是為]|[:：])?\\s*)(?![不做是為叫])(?:${SURNAME}[${CJK}]{1,2}|[${CJK}]{2,3}|[A-Za-z]{2,20}(?: [A-Za-z]{2,20})?)`,
     `(?<=[叫是找(（]|聯絡|聯繫|連絡|住戶|主委|經理|窗口|總幹事|負責人|太太|先生|小姐|給)${NAME}{1,2}`,
     `(?<=我是|I'm |I am |[Tt]his is |name is )[A-Z][a-z]+(?: [A-Z][a-z]+)?`,
     `(?<=[敝我貴免]姓)(?:${SURNAME}|[${CJK}])`,
@@ -110,23 +115,24 @@ const SITE = new RegExp(
   `([${CJK}A-Za-z0-9]{1,8})(管理委員會|管委會|幼兒園|美術館|博物館|圖書館|體育館|百貨|車站|大樓|社區|大廈|華廈|公司|醫院|學校|飯店|花園|山莊|別墅|莊園|廣場|商場|中心|會館|酒店|旅館|銀行|診所|大學|高中|國中|國小|教會|園區|集團|企業|公寓|名邸|新城|廠|寺|廟|宮)`,
   "g",
 )
-// Names with no telling ending, found by the words around them.
-const SITE_NAMED = new RegExp(
-  `(?<=(?:案名|建案|(?:社區|大樓)(?:名稱|名字|名)?)(?:叫做|[叫是為]|[:：])\\s*)[${CJK}A-Za-z0-9]{2,10}`,
+// After an explicit label anything is a name; after a bare "社區是" it may be a description.
+const SITE_LABELLED = new RegExp(
+  `(?<=(?:案名|建案|(?:社區|大樓)(?:名稱|名字|名))(?:叫做|[叫是為]|[:：])\\s*|(?:社區|大樓)(?:叫做|叫|[:：])\\s*)(?!做)[${CJK}A-Za-z0-9]{2,10}`,
   "g",
 )
+const SITE_DESCRIBED = new RegExp(`(?<=(?:社區|大樓)[是為])[${CJK}A-Za-z0-9]{2,10}`, "g")
+// Names with no telling ending, found by the words around them.
 const SITE_CUED = new RegExp(
   `(?<=我們|我家|住在?)(?![戶宅家])[${CJK}A-Za-z0-9]{2,8}?(?=想|要|需要|的?外牆|這邊|[,，。\\s]|$)`,
   "gm",
 )
 // Words that make a phrase after "我們" ordinary speech, not a name.
-const NOT_A_SITE = /覺得|價格|報價|預算|預計|預約|打算|最近|現在|目前|之前|已經|還|也|都|有|不|很|太|會|可以|可能|因為|所以|如果|今年|明年|下|上次|先|再|只|就|需|已|曾|正|剛|一直|主要|大概|樓上|樓下|隔壁|附近|這|那|是|希望|考慮|開會|討論|決定|管委會|住戶|年|的/
+const NOT_A_SITE = /^(?:清洗|清潔|檢測|巡檢|維修|修繕|詢問|施工|洗|做|找|用|請)|覺得|價格|報價|預算|預計|預約|打算|最近|現在|目前|之前|已經|還|也|都|有|不|很|太|會|可以|可能|因為|所以|如果|今年|明年|下|上次|先|再|只|就|需|已|曾|正|剛|一直|主要|大概|樓上|樓下|隔壁|附近|這|那|是|希望|考慮|開會|討論|決定|管委會|住戶|年|的/
 // Words around a building name, so the name starts after the last one. A name containing one keeps its head.
 const SITE_STOP = /[的們我你他在是洗要想問價這那該貴本個棟間和與跟到從於請住找]/
 // Service words and the generic modifiers asked with them: "外牆巡檢公司", "專業太陽能公司" are categories the analysis needs.
 const SERVICE_WORDS = /外牆|巡檢|清洗|清潔|太陽能|光電|檢測|無人機|空拍|工程|防水|油漆|塗裝|建設|營造|物業|管理|保全|維修|修繕|住宅|商辦|商業|公共|透天|集合|老舊|整棟|電梯|客服|服務|推薦|專業|專門|優質|優良|合格|合法|知名|相關|附近|在地|一般|大型|小型|便宜/g
 const SITE_GENERIC = new RegExp(`${SERVICE_WORDS.source}|社區|大樓|大廈|華廈|公司|工廠|廠房|學校|醫院|飯店|公寓|別墅|房子|屋頂|整個|一起|棟`, "g")
-const STRAY_HOUSE_NO = new RegExp(`${NUM}[巷弄]`)
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
@@ -134,7 +140,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 function nameVariants(names: string[]): string[] {
   const out = new Set<string>()
   for (const name of names) {
-    const n = name.trim()
+    const n = normalize(name).trim()
     if (n.length < 2) continue
     out.add(n)
     for (const part of n.split(/\s+/)) if (part.length >= 2) out.add(part)
@@ -149,8 +155,16 @@ function namePattern(names: string[]): RegExp | null {
   return new RegExp(variants.map((v) => (/^\w+$/.test(v) ? `\\b${escape(v)}\\b` : escape(v))).join("|"), "g")
 }
 
-/** Full-width letters and digits ("０９１２") would slip past every ASCII pattern. */
-const toHalfWidth = (s: string) => s.replace(/[０-９Ａ-Ｚａ-ｚ＠．＿－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+/**
+ * One spelling for the patterns: full-width letters and digits, dash variants and zero-width characters would
+ * slip past them. Runs of whitespace collapse to one, which also keeps `\s*` in the patterns linear.
+ */
+const normalize = (s: string) =>
+  s
+    .replace(/[０-９Ａ-Ｚａ-ｚ＠．＿－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[\u200b\u2060\ufeff]/g, "")
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/\s+/g, (w) => (w.includes("\n") ? "\n" : w[0]))
 
 const maskAddress = (_m: string, ...groups: unknown[]) => {
   const county = groups.find((g): g is string => typeof g === "string" && /[市縣]$/.test(g) && g.length === 3)
@@ -165,19 +179,23 @@ export function maskText(text: string, names: string[]): string {
     return proper.length >= 2 ? `${prefix.slice(0, cut)}[案場]` : m
   }
   const maskCuedSite = (m: string) => (NOT_A_SITE.test(m) || m.replace(SITE_GENERIC, "").length < 2 ? m : "[案場]")
-  let s = toHalfWidth(text)
+  let s = normalize(text)
     .replace(EMAIL, "[EMAIL]")
     .replace(URL_RE, "[URL]")
     .replace(LINE_USER_ID, "[帳號]")
     .replace(NATIONAL_ID, "[ID]")
-    .replace(LINE_ID_CUED, "[帳號]")
     .replace(ID_LIKE, "[帳號]")
+    // Phones first: an account rule would take only the first group of "LINE ID：0912 345 678".
     .replace(PHONE, "[電話]")
+    .replace(ACCOUNT_LABELLED, "[帳號]")
+    .replace(LINE_ID_CUED, "[帳號]")
+    .replace(AT_ID, "[帳號]")
     .replace(EIGHT_DIGITS, "[ID]")
     .replace(ADDRESS, maskAddress)
     .replace(ADDRESS_NO_ROAD, maskAddress)
     .replace(SITE, maskSite)
-    .replace(SITE_NAMED, maskCuedSite)
+    .replace(SITE_LABELLED, "[案場]")
+    .replace(SITE_DESCRIBED, maskCuedSite)
     .replace(SITE_CUED, maskCuedSite)
   // Names go after addresses and sites: a name part inside them would otherwise break their match.
   const byName = namePattern(names)
@@ -188,14 +206,37 @@ export function maskText(text: string, names: string[]): string {
 /** Kinds of identifiers still present in masked text; used for the spot check (plan §5.1 step 4). */
 export function findResidue(text: string, names: string[]): string[] {
   const kinds: string[] = []
+  text = normalize(text)
   if (new RegExp(PHONE.source).test(text)) kinds.push("phone")
   if (new RegExp(EMAIL.source).test(text)) kinds.push("email")
   if (new RegExp(NATIONAL_ID.source).test(text)) kinds.push("id")
-  if (new RegExp(ADDRESS.source).test(text) || STRAY_HOUSE_NO.test(text)) kinds.push("address")
-  if ([LINE_USER_ID, LINE_ID_CUED, ID_LIKE].some((re) => new RegExp(re.source, "i").test(text))) kinds.push("account")
+  if ([ADDRESS, ADDRESS_NO_ROAD].some((re) => new RegExp(re.source).test(text))) kinds.push("address")
+  if ([LINE_USER_ID, ACCOUNT_LABELLED, LINE_ID_CUED, AT_ID, ID_LIKE].some((re) => new RegExp(re.source, "i").test(text))) kinds.push("account")
   const byName = namePattern(names)
   if (byName && new RegExp(byName.source).test(text)) kinds.push("name")
   return kinds
+}
+
+const CJK_DIGIT = "[〇零一二兩三四五六七八九十百千廿卅壹貳參肆伍陸柒捌玖拾]"
+const CJK_NUMBER = new RegExp(`${CJK_DIGIT}{4,}|${CJK_DIGIT}[號樓巷弄鄰段]`)
+
+/**
+ * Whether a customer sentence may be quoted with no human check (Teddy LINE #3278). Drops the whole sentence
+ * instead of quoting a masked one: any digit, non-Chinese letter or number written in Chinese could be a phone, account,
+ * email or house number, and a sentence with one identifier often holds another.
+ * Names and site names without a cue still pass; that is the risk Teddy accepted.
+ */
+export function isQuoteSafe(text: string, names: string[] = []): boolean {
+  const t = text.normalize("NFKC")
+  const length = [...t.trim()].length
+  return (
+    length >= 6 &&
+    length <= 40 &&
+    !/[\p{N}@]|(?!\p{Script=Han})\p{L}/u.test(t.replace(new RegExp(CJK_DIGIT, "g"), "")) &&
+    !CJK_NUMBER.test(t.replace(/[\s\p{P}\p{S}\p{Cf}]/gu, "")) &&
+    maskText(t, names) === normalize(t) &&
+    findResidue(t, names).length === 0
+  )
 }
 
 const DAY_MS = 86_400_000
