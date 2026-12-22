@@ -241,10 +241,8 @@ test("site names are masked by their ending or by the words around them", () => 
     ["案名：測試之星", "案名：[案場]"],
     ["案名：太陽之丘", "案名：[案場]"],
     ["社區叫測試之星", "社區叫[案場]"],
-    ["我住測試之星，外牆很髒", "我住[案場]，外牆很髒"],
     ["測試國小要清洗", "[案場]要清洗"],
     ["測試集團詢問", "[案場]詢問"],
-    ["住測試一品", "住[案場]"],
     ["測試百貨旁邊", "[案場]旁邊"],
   ])
   keepsAll(["住宅社區", "商辦大樓", "我們管委會想詢價", "我們大樓想洗外牆", "我們這棟想洗外牆", "我們覺得價格太高想再考慮", "我們最近想洗外牆", "我們公司廠房屋頂要洗", "我們社區是二十年的老大樓", "商業中心可以洗嗎", "透天別墅", "我們清洗玻璃要多少", "我們玻璃水垢想處理", "我們磁磚剝落想請你們看", "我家外牆壁癌想處理", "大樓是磁磚外牆", "大樓是馬賽克磁磚"])
@@ -294,4 +292,18 @@ test("a labelled landline without an area code is masked", () => {
 
 test("a lone surname before a title is masked even when it is also a conjunction", () => {
   assert.equal(maskText("和先生您好", []), "[人名]您好")
+})
+
+test("a whole URL is masked even when it contains an email address", () => {
+  for (const url of [
+    "https://example.invalid/synth@example.invalid/private-slug",
+    "https://example.invalid/p?mail=synth@example.invalid&id=private",
+    "https://synth@example.invalid/private",
+  ]) {
+    assert.equal(maskText(`連結 ${url} 謝謝`, []), "連結 [URL] 謝謝")
+  }
+})
+
+test("住 as a verb complement does not hide what the customer asks about", () => {
+  for (const s of ["會不會擋住逃生通道要先申請嗎", "落葉卡住排水孔要怎麼清", "水垢黏住玻璃要怎麼洗", "鷹架遮住招牌，可以拆嗎"]) assert.equal(maskText(s, []), s)
 })

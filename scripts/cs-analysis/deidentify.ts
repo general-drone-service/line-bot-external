@@ -122,18 +122,12 @@ const SITE = new RegExp(
   `([${CJK}A-Za-z0-9]{1,8})(管理委員會|管委會|幼兒園|美術館|博物館|圖書館|體育館|百貨|車站|大樓|社區|大廈|華廈|公司|醫院|學校|飯店|花園|山莊|別墅|莊園|廣場|商場|中心|會館|酒店|旅館|銀行|診所|大學|高中|國中|國小|教會|園區|集團|企業|公寓|名邸|新城|廠|寺|廟|宮)`,
   "g",
 )
-// After an explicit label anything is a name.
+// After an explicit label anything is a name. Bare cues ("我們", "住") are not used: customers mostly describe
+// the wall there ("擋住逃生通道"), which topic counting needs.
 const SITE_LABELLED = new RegExp(
   `(?<=(?:案名|建案|(?:社區|大樓)(?:名稱|名字|名))(?:叫做|[叫是為]|[:：])\\s*|(?:社區|大樓)(?:叫做|叫|[:：])\\s*)(?!做)[${CJK}A-Za-z0-9]{2,10}`,
   "g",
 )
-// "住" is the only bare cue used: after "我們" or "社區是" customers mostly describe the wall, which topic counting needs.
-const SITE_CUED = new RegExp(
-  `(?<=住在?)(?![戶宅家])[${CJK}A-Za-z0-9]{2,8}?(?=想|要|需要|的?外牆|這邊|[,，。\\s]|$)`,
-  "gm",
-)
-// Words that make a phrase after "住" ordinary speech, not a name.
-const NOT_A_SITE = /^(?:清洗|清潔|檢測|巡檢|維修|修繕|詢問|施工|洗|做|找|用|請)|覺得|價格|報價|預算|預計|預約|打算|最近|現在|目前|之前|已經|還|也|都|有|不|很|太|會|可以|可能|因為|所以|如果|今年|明年|下|上次|先|再|只|就|需|已|曾|正|剛|一直|主要|大概|樓上|樓下|隔壁|附近|這|那|是|希望|考慮|開會|討論|決定|管委會|住戶|年|的/
 // Words around a building name, so the name starts after the last one. A name containing one keeps its head.
 const SITE_STOP = /[的們我你他在是洗要想問價這那該貴本個棟間和與跟到從於請住找]/
 // Service words and the generic modifiers asked with them: "外牆巡檢公司", "專業太陽能公司" are categories the analysis needs.
@@ -184,11 +178,11 @@ export function maskText(text: string, names: string[]): string {
     const proper = prefix.slice(cut).replace(SITE_GENERIC, "")
     return proper.length >= 2 ? `${prefix.slice(0, cut)}[案場]` : m
   }
-  const maskCuedSite = (m: string) => (NOT_A_SITE.test(m) || m.replace(SITE_GENERIC, "").length < 2 ? m : "[案場]")
   let s = normalize(text)
+    // URLs first: an "@" inside one would let the email rule split it and leave the rest of the path.
+    .replace(URL_RE, "[URL]")
     .replace(EMAIL, "[EMAIL]")
     .replace(EMAIL_INTL, "[EMAIL]")
-    .replace(URL_RE, "[URL]")
     .replace(LINE_USER_ID, "[帳號]")
     .replace(NATIONAL_ID, "[ID]")
     .replace(ID_LIKE, "[帳號]")
@@ -203,7 +197,6 @@ export function maskText(text: string, names: string[]): string {
     .replace(ADDRESS_NO_ROAD, maskAddress)
     .replace(SITE, maskSite)
     .replace(SITE_LABELLED, "[案場]")
-    .replace(SITE_CUED, maskCuedSite)
   // Names go after addresses and sites: a name part inside them would otherwise break their match.
   const byName = namePattern(names)
   if (byName) s = s.replace(byName, "[人名]")
