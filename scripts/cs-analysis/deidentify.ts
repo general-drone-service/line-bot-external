@@ -53,9 +53,9 @@ const EIGHT_DIGITS = /(?<!\d)\d{8}(?!\d)/g
 // The platform's own user, group and room ids.
 const LINE_USER_ID = /(?<![A-Za-z0-9])[UCR][0-9a-f]{32}(?![A-Za-z0-9])/gi
 // After an explicit "ID"/"帳號" any token is an account, even a product name.
-const ACCOUNT_LABELLED = /(?<![A-Za-z])(?:(?:line|賴)\s?的?\s?)?(?:id|帳號)\s?(?:就?是|為|叫|[:：=])?\s?@?[A-Za-z0-9][\w.-]{3,19}/gi
+const ACCOUNT_LABELLED = /(?<![A-Za-z])(?:(?:line|賴)\s?的?\s?)?(?:id|帳號)\s?(?:就?是|為|叫)?\s?[:：=]?\s?@?[A-Za-z0-9][\w.-]{3,19}/gi
 // After "LINE"/"賴" alone, over-masks an English word but keeps "LINE Pay" and the like.
-const LINE_ID_CUED = /(?<![A-Za-z])(?:line|賴)\s?的?\s?(?:是|為|叫|[:：=]|加|搜尋?)?\s?(?!(?:pay|bot|app|official|notify|today)(?![\w.-]))[A-Za-z0-9][\w.-]{3,19}/gi
+const LINE_ID_CUED = /(?<![A-Za-z])(?:line|賴)\s?的?\s?(?:加|搜尋?)?\s?(?:是|為|叫)?\s?[:：=]?\s?(?!(?:pay|bot|app|official|notify|today)(?![\w.-]))[A-Za-z0-9][\w.-]{3,19}/gi
 const AT_ID = /(?<![\w.])@[A-Za-z0-9][\w.-]{2,19}/g
 // An id sent on its own: starts with a letter and has a digit or underscore, so sizes ("300m2") stay.
 const ID_LIKE = /(?<![\w.@-])(?=[A-Za-z][A-Za-z.-]*[\d_])[A-Za-z][\w.-]{4,19}(?![\w.-])/g
@@ -64,6 +64,8 @@ const COUNTY = "((?:臺北|台北|新北|桃園|臺中|台中|臺南|台南|高�
 const CJK = "\\u4e00-\\u9fff"
 const NUM = `[\\d〇零一二三四五六七八九十百千]+`
 const NO = `${NUM}(?:[-之]${NUM})?`
+// Start only at the head of a number, or a long run of digits is rescanned from every position.
+const NUM_HEAD = "(?<![\\d〇零一二三四五六七八九十百千])"
 // House number parts in order; customers put spaces around the digits.
 const HOUSE = `(?:\\s?${NUM}\\s?巷)?(?:\\s?${NUM}\\s?弄)?(?:\\s?${NO}\\s?號(?:之${NUM})?)?(?:\\s?${NUM}\\s?[樓Ff](?:之${NUM})?)?`
 // shortcut: without a county the road name can swallow up to 4 preceding words; upgrade if that hurts classification.
@@ -79,10 +81,10 @@ const ADDRESS_NO_ROAD = new RegExp(
     `[${CJK}]{2}[區鄉鎮市][${CJK}]{2,3}?[里村](?:\\s?${NUM}\\s?鄰)?${HOUSE}`,
     `(?:(?![住在是])[${CJK}]){2,3}[里村區鄉鎮](?:\\s?${NUM}\\s?鄰${HOUSE}|\\s?${NO}\\s?號${HOUSE})`,
     `門牌(?:號碼?)?\\s?[是為:：]?\\s?${NO}\\s?號?${HOUSE}`,
-    `${NUM}\\s?鄰${HOUSE}`,
-    `${NUM}\\s?[巷弄]${HOUSE}`,
+    `${NUM_HEAD}${NUM}\\s?鄰${HOUSE}`,
+    `${NUM_HEAD}${NUM}\\s?[巷弄]${HOUSE}`,
     `(?:(?![這那條小窄的在是後])[${CJK}]){2,4}巷(?!子|道|口)${HOUSE}`,
-    `${NO}\\s?號(?:之${NUM})?\\s?${NUM}\\s?[樓Ff](?:之${NUM})?`,
+    `${NUM_HEAD}${NO}\\s?號(?:之${NUM})?\\s?${NUM}\\s?[樓Ff](?:之${NUM})?`,
     `[${CJK}]{2,4}段(?:[${CJK}]{1,4}小段)?\\s?${NO}\\s?地號`,
   ].join("|"),
   "g",
@@ -217,23 +219,33 @@ export function findResidue(text: string, names: string[]): string[] {
   return kinds
 }
 
-const CJK_DIGIT = "[〇零一二兩三四五六七八九十百千廿卅壹貳參肆伍陸柒捌玖拾]"
-const CJK_NUMBER = new RegExp(`${CJK_DIGIT}{4,}|${CJK_DIGIT}[號樓巷弄鄰段]`)
+// Numbers written in Chinese, with the spoken forms ("幺", "洞", "拐") and simplified or formal characters.
+const CJK_DIGIT = "[〇零一二兩两三四五六七八九十百千廿卅幺么洞拐勾壹貳贰參叁肆伍陸陆柒捌玖拾]"
+const QUOTE_DROPS = [
+  new RegExp(`(?:${CJK_DIGIT}[^〇零一二兩两三四五六七八九十百千廿卅幺么洞拐勾壹貳贰參叁肆伍陸陆柒捌玖拾]*){3}`),
+  new RegExp(`${CJK_DIGIT}[多幾几餘余來来]?[號号樓楼層层巷弄鄰邻段萬万億亿元塊块月日點点時时]`),
+  /[週周][一二三四五六日天]|(?:星期|禮拜|礼拜)[一二三四五六日天]/,
+  // Words that announce an identifier: whatever follows may be spelled in a way no pattern knows.
+  /電話|电话|手機|手机|號碼|号码|門牌|门牌|地址|住址|帳號|账号|帳戶|統編|(?<![依信仰])[賴赖]|信箱|郵箱|邮箱|郵件|邮件|小老鼠/,
+  /臺北|台北|新北|桃園|桃园|[臺台][中南東东]|高雄|基隆|新竹|嘉義|嘉义|苗栗|彰化|南投|雲林|云林|屏東|屏东|宜蘭|宜兰|花蓮|花莲|澎湖|金門|金门|連江|连江|馬祖/,
+]
 
 /**
  * Whether a customer sentence may be quoted with no human check (Teddy LINE #3278). Drops the whole sentence
- * instead of quoting a masked one: any digit, non-Chinese letter or number written in Chinese could be a phone, account,
- * email or house number, and a sentence with one identifier often holds another.
+ * instead of quoting a masked one, and prefers losing good quotes: any digit, non-Chinese letter number written in Chinese or word like "電話" could mean
+ * a phone, account, email or house number, and a sentence with one identifier often holds another.
  * Names and site names without a cue still pass; that is the risk Teddy accepted.
  */
 export function isQuoteSafe(text: string, names: string[] = []): boolean {
   const t = text.normalize("NFKC")
   const length = [...t.trim()].length
+  const bare = t.replace(/[\s\p{P}\p{S}\p{Cf}]/gu, "")
   return (
     length >= 6 &&
     length <= 40 &&
-    !/[\p{N}@]|(?!\p{Script=Han})\p{L}/u.test(t.replace(new RegExp(CJK_DIGIT, "g"), "")) &&
-    !CJK_NUMBER.test(t.replace(/[\s\p{P}\p{S}\p{Cf}]/gu, "")) &&
+    // 〇 is a number character, not a Han letter; QUOTE_DROPS counts it.
+    !/[\p{N}@]|(?!\p{Script=Han})\p{L}/u.test(t.replace(/〇/g, "")) &&
+    !QUOTE_DROPS.some((re) => re.test(bare)) &&
     maskText(t, names) === normalize(t) &&
     findResidue(t, names).length === 0
   )

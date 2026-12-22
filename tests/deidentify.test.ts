@@ -155,6 +155,8 @@ test("LINE ids are masked, whether typed by the customer or the platform's own u
     ["demo_test99", "[帳號]"],
     ["LINE ID：0912 345 678", "LINE ID：[電話]"],
     ["LINE ID：notify", "[帳號]"],
+    ["我的LINE ID 是： synth.demo", "我的[帳號]"],
+    ["請加賴搜尋： synth.demo", "請加[帳號]"],
     ["加我 @synth_22", "加我 [帳號]"],
     ["匯款帳號 123-456-7890", "匯款[帳號]"],
     ["賴\u200b：test\u200bdemo", "[帳號]"],
@@ -260,13 +262,14 @@ test("findResidue recognises every address form maskText supports", () => {
 test("masking stays fast on 5000-character messages built to backtrack", () => {
   const n = 5000
   const inputs = ["LINE" + " ".repeat(n) + "。", "LINE ID" + " \t".repeat(n / 2) + "。"]
-  for (const unit of ["一", "1", "a", "王", "測", "里", "0-", "一 ", "LINE ", "我們", "[電話]", "@a", "路"]) inputs.push(unit.repeat(n / unit.length))
+  for (const unit of ["一", "1", "a", "王", "測", "里", "0-", "一 ", "LINE ", "我們", "[電話]", "@a", "路", "十", "十 ", "十之", "幺"]) inputs.push(unit.repeat(n / unit.length))
   for (const s of inputs) {
     const t = performance.now()
+    isQuoteSafe(s)
     maskText(s, ["王小明"])
     findResidue(s, ["王小明"])
     const ms = performance.now() - t
-    assert.ok(ms < 1500, `${JSON.stringify(s.slice(0, 8))} took ${Math.round(ms)} ms`)
+    assert.ok(ms < 1000, `${JSON.stringify(s.slice(0, 8))} took ${Math.round(ms)} ms`)
   }
 })
 
@@ -276,10 +279,14 @@ test("isQuoteSafe drops any sentence that could hold a phone, account, email or 
     assert.equal(isQuoteSafe(`想請問清洗價格${id}`), false, id)
     assert.equal(isQuoteSafe(`${id}想請問清洗價格`), false, id)
   }
+  for (const s of [
+    "電話是零九幺二三四幺六七八", "打零九幺二三四幺六七八找我", "洞九幺兩拐拐三三找我", "門牌是廿三号請來現場", "我們這裡門牌號碼為第廿三",
+    "在臺北市可以來看嗎", "高雄可以來看嗎想詢價", "預算大概三萬元可以嗎", "大樓總高約十層可以施工嗎", "可以約下週三來看嗎", "三月可以來施工嗎", "零星九折二手三個一起",
+  ]) assert.equal(isQuoteSafe(s), false, s)
   assert.equal(isQuoteSafe("我叫王小明想問價格"), false)
   assert.equal(isQuoteSafe("幸福花園社區想問價格"), false)
   assert.equal(isQuoteSafe("找測試元詢問清洗價格", ["測試元"]), false)
   assert.equal(isQuoteSafe("多少錢"), false)
   assert.equal(isQuoteSafe("想問價格".repeat(11)), false)
-  for (const s of ["可以先給一個大概的價格嗎", "會不會很吵影響住戶？", "上次洗完還是有水痕，很失望"]) assert.equal(isQuoteSafe(s), true, s)
+  for (const s of ["可以先給一個大概的價格嗎", "會不會很吵影響住戶？", "上次洗完還是有水痕，很失望", "我們有三棟一起洗會便宜嗎", "依賴吊車的話很貴吧"]) assert.equal(isQuoteSafe(s), true, s)
 })
