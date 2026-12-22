@@ -4,7 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { deidentifyThreads, findResidue, fixMetaText, isQuoteSafe, maskText, type MetaThread } from "../scripts/cs-analysis/deidentify"
+import { deidentifyThreads, findResidue, fixMetaText, maskText, type MetaThread } from "../scripts/cs-analysis/deidentify"
 
 // All names, numbers and addresses below are synthetic.
 
@@ -265,60 +265,9 @@ test("masking stays fast on 5000-character messages built to backtrack", () => {
   for (const unit of ["一", "1", "a", "王", "測", "里", "0-", "一 ", "LINE ", "我們", "[電話]", "@a", "路", "十", "十 ", "十之", "幺"]) inputs.push(unit.repeat(n / unit.length))
   for (const s of inputs) {
     const t = performance.now()
-    isQuoteSafe(s)
     maskText(s, ["王小明"])
     findResidue(s, ["王小明"])
     const ms = performance.now() - t
     assert.ok(ms < 1000, `${JSON.stringify(s.slice(0, 8))} took ${Math.round(ms)} ms`)
   }
-})
-
-test("isQuoteSafe drops any sentence that could hold a phone, account, email or house number", () => {
-  const ids = ["0912345678", "0912 345 678", "０９１２３４５６７８", "九一二三四五六七八", "零九一二 三四五 六七八", "①②③④", "testdemo", "ｔｅｓｔ", "@synth", "a@b.co", "168號", "十二號", "三樓", "測試路", "新北市板橋區", "壹貳參肆", "零九、一二、三四", "тест"]
-  for (const id of ids) {
-    assert.equal(isQuoteSafe(`想請問清洗價格${id}`), false, id)
-    assert.equal(isQuoteSafe(`${id}想請問清洗價格`), false, id)
-  }
-  for (const s of [
-    "電話是零九幺二三四幺六七八", "打零九幺二三四幺六七八找我", "洞九幺兩拐拐三三找我", "門牌是廿三号請來現場", "我們這裡門牌號碼為第廿三",
-    "在臺北市可以來看嗎", "高雄可以來看嗎想詢價", "預算大概三萬元可以嗎", "大樓總高約十層可以施工嗎", "可以約下週三來看嗎", "三月可以來施工嗎", "零星九折二手三個一起",
-    "請到壹佰號旁邊集合", "請到壹仟號的入口集合", "請到某某號旁邊集合", "預算大概三千圓可以嗎", "大樓高約十公尺可以施工嗎", "大樓外牆高約十米可以施工嗎",
-    "請問正月初五可以施工嗎", "下午一點可以來勘查嗎", "一一一一找我談談", "住一樓想洗外牆", "洞拐洞拐找我談談", "我們有三棟一起洗會便宜嗎",
-  ]) assert.equal(isQuoteSafe(s), false, s)
-  assert.equal(isQuoteSafe("我叫王小明想問價格"), false)
-  assert.equal(isQuoteSafe("幸福花園社區想問價格"), false)
-  assert.equal(isQuoteSafe("找測試元詢問清洗價格", ["測試元"]), false)
-  assert.equal(isQuoteSafe("多少錢"), false)
-  assert.equal(isQuoteSafe("想問價格".repeat(11)), false)
-  for (const s of ["可以先給一個大概的價格嗎", "會不會很吵影響住戶？", "上次洗完還是有水痕，很失望", "想一起洗一次會不會比較便宜", "參考過別家還是想找你們", "依賴吊車的話很貴吧"]) assert.equal(isQuoteSafe(s), true, s)
-})
-
-test("isQuoteSafe spec: every number character is dropped in every kind of sentence", () => {
-  const templates = {
-    door: "請到#巷旁邊集合",
-    money: "費用大概#元可以嗎",
-    height: "大樓大概有#層可以施工嗎",
-    date: "可以約#月來施工嗎",
-    phone: "撥#給我談外牆",
-  }
-  // With an ordinary character each sentence passes, so below only the number can be what drops it.
-  for (const s of Object.values(templates)) assert.equal(isQuoteSafe(s.replace("#", "那")), true, s)
-
-  const numbers = [..."㐅㒃㠪㭍一七万三九二五亖亿什仟仨伍佰億兆兩八六十千卄卅卌叁参參叄四壱壹幺廾廿弌弍弎弐拾捌柒漆玖百肆萬貮貳贰阡陆陌陸零𠀁𠁤𠃢𠄡𠤪𠦃𠦌𠦜𠫪𠫽𠬙𢎐𢦘𣬛𦉭两倆俩皕"]
-  for (let cp = 0; cp <= 0x10ffff; cp++) {
-    if (cp >= 0xd800 && cp <= 0xdfff) continue
-    const c = String.fromCodePoint(cp)
-    if (/\p{N}/u.test(c)) numbers.push(c)
-  }
-  assert.ok(numbers.length > 1800)
-  for (const c of numbers)
-    for (const [kind, s] of Object.entries(templates))
-      assert.equal(isQuoteSafe(s.replace("#", c)), false, `${kind} U+${c.codePointAt(0)!.toString(16)} ${c}`)
-})
-
-test("isQuoteSafe spec: each allowed word passes, and only as a whole word", () => {
-  const words = ["一直", "一起", "一樣", "一样", "一下", "一些", "一定", "一般", "一個", "一个", "一次", "有一點", "有一点", "什麼", "什么", "參考", "参考", "參加", "参加", "陸續", "陆续", "油漆"]
-  for (const w of words) assert.equal(isQuoteSafe(`想請你們${w}看現場`), true, w)
-  for (const s of ["住一樓想洗外牆", "住一號想洗外牆", "一月可以來洗嗎", "星期一可以來洗嗎", "預算一萬可以洗嗎", "星期一下午可以來嗎", "週一直接過來看嗎", "初一下午可以來嗎", "十一個住戶想詢價", "一一直直找我談談", "下午一點可以來嗎", "唯一想問的是價格"])
-    assert.equal(isQuoteSafe(s), false, s)
 })

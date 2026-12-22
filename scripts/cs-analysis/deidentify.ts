@@ -98,7 +98,7 @@ const HONORIFIC = new RegExp(
   `${NOT_A_NAME}${SURNAME}[${CJK}]{0,2}?(?:先生|小姐|女士|太太|經理|主委|總幹事|董事長|總經理|主任|協理|副總|老闆|師傅|老師|媽媽|大哥|大姐|大姊|阿姨)|${SURNAME}(?:董(?!事)|總(?![共價計額統幹]))|(?![我你您他她是的問請找位和跟])[${CJK}](?:先生|小姐|女士|太太|經理|主委|總幹事|董事長|總經理|主任|協理|副總|老闆)`,
   "g",
 )
-// shortcut: a name with no cue in the middle of a sentence ("王小明說可以") is missed; see isQuoteSafe for what may be quoted.
+// shortcut: a name with no cue in the middle of a sentence ("王小明說可以") is missed, so masked text is still internal.
 const NAME_CUED = new RegExp(
   [
     `(?<=我叫做|我叫|名字叫做|名字[是叫]|(?:姓名|聯絡人|聯繫人|連絡人)(?:[是為]|[:：])?\\s*)(?![不做是為叫])(?:${SURNAME}[${CJK}]{1,2}|[${CJK}]{2,3}|[A-Za-z]{2,20}(?: [A-Za-z]{2,20})?)`,
@@ -217,48 +217,6 @@ export function findResidue(text: string, names: string[]): string[] {
   const byName = namePattern(names)
   if (byName && new RegExp(byName.source).test(text)) kinds.push("name")
   return kinds
-}
-
-/**
- * Every Han character with a numeric value in Unicode 15 (Unihan), plus "两倆俩皕" which it does not list.
- * With `\p{N}` for all other scripts and forms, this is the whole definition of a number for quotes.
- */
-const HAN_NUMBER = /[㐅㒃㠪㭍一七万三九二五亖亿什仟仨伍佰億兆兩八六十千卄卅卌叁参參叄四壱壹幺廾廿弌弍弎弐拾捌柒漆玖百肆萬貮貳贰阡陆陌陸零𠀁𠁤𠃢𠄡𠤪𠦃𠦌𠦜𠫪𠫽𠬙𢎐𢦘𣬛𦉭两倆俩皕]/u
-// Everyday words holding a number character. Whole words only; any other use of the character drops the quote.
-// Not after 初/週/號 and the like, and not "一下午": "初一下午" is a date.
-const NUMBER_FREE_WORDS =
-  /(?<![初週周期拜號号樓楼])(?:一直|一起|一樣|一样|一下(?!午)|一些|一定|一般|一個|一个|一次|有一點|有一点)|什麼|什么|參考|参考|參加|参加|陸續|陆续|油漆/g
-const QUOTE_DROPS = [
-  // Digits as read out over the radio; each is also an ordinary character, so one is not enough.
-  /[么洞拐勾].*[么洞拐勾]/,
-  /[號号]/,
-  /[週周][一二三四五六日天]|(?:星期|禮拜|礼拜)[一二三四五六日天]/,
-  // Words that announce an identifier: whatever follows may be spelled in a way no pattern knows.
-  /電話|电话|手機|手机|門牌|门牌|地址|住址|帳號|账号|帳戶|統編|(?<![依信仰])[賴赖]|信箱|郵箱|邮箱|郵件|邮件|小老鼠/,
-  /臺北|台北|新北|桃園|桃园|[臺台][中南東东]|高雄|基隆|新竹|嘉義|嘉义|苗栗|彰化|南投|雲林|云林|屏東|屏东|宜蘭|宜兰|花蓮|花莲|澎湖|金門|金门|連江|连江|馬祖/,
-  /農曆|农历|正月|臘月|腊月|元旦|除夕|春節|春节|過年|过年|元宵|清明|端午|中秋|重陽|重阳|國慶|国庆|聖誕|圣诞|跨年/,
-]
-
-/**
- * Whether a customer sentence may be quoted with no human check (Teddy LINE #3278). Drops the whole sentence
- * instead of quoting a masked one, and prefers losing good quotes: any number, non-Chinese letter or word like
- * "電話" could mean a phone, account, email or house number, and a sentence with one often holds another.
- * Names and site names without a cue still pass; that is the risk Teddy accepted.
- */
-export function isQuoteSafe(text: string, names: string[] = []): boolean {
-  const t = text.normalize("NFKC")
-  const length = [...t.trim()].length
-  const bare = t.replace(/[\s\p{P}\p{S}\p{M}\p{Cf}]/gu, "")
-  return (
-    length >= 6 &&
-    length <= 40 &&
-    // The raw text too: NFKC turns a few number characters into something else.
-    !/[\p{N}@]|(?!\p{Script=Han})\p{L}/u.test(text + t) &&
-    !HAN_NUMBER.test(bare.replace(NUMBER_FREE_WORDS, "")) &&
-    !QUOTE_DROPS.some((re) => re.test(bare)) &&
-    maskText(t, names) === normalize(t) &&
-    findResidue(t, names).length === 0
-  )
 }
 
 const DAY_MS = 86_400_000
