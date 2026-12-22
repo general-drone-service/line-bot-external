@@ -131,3 +131,101 @@ test("CLI writes clean and map files readable only by the owner", () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+const masksAll = (cases: [string, string][]) => {
+  for (const [input, want] of cases) {
+    const got = maskText(input, [])
+    assert.equal(got, want, input)
+    assert.deepEqual(findResidue(got, []), [], `residue in ${got}`)
+  }
+}
+const keepsAll = (cases: string[]) => {
+  for (const s of cases) assert.equal(maskText(s, []), s)
+}
+
+test("LINE ids are masked, whether typed by the customer or the platform's own user id", () => {
+  masksAll([
+    ["我的LINE ID是 abc_test99 加我", "我的[帳號] 加我"],
+    ["賴 id: test.demo", "[帳號]"],
+    ["line：testdemo", "[帳號]"],
+    ["加我賴 testdemo", "加我[帳號]"],
+    ["ID testdemo", "[帳號]"],
+    ["ＬＩＮＥ ＩＤ：ｔｅｓｔ９９", "[帳號]"],
+    ["Line搜尋@168demo", "[帳號]"],
+    ["demo_test99", "[帳號]"],
+    ["U0123456789abcdef0123456789abcdef", "[帳號]"],
+  ])
+  keepsAll(["可以用LINE Pay嗎", "加LINE聯絡", "LINE上說的價格", "外牆300m2", "online詢問"])
+})
+
+test("names are masked without a participant list when the message gives a cue", () => {
+  masksAll([
+    ["我叫王小明，想問價格", "我叫[人名]，想問價格"],
+    ["我是王小明想問價格", "我是[人名]想問價格"],
+    ["我是陳大文先生", "我是[人名]"],
+    ["歐陽小明小姐您好", "[人名]您好"],
+    ["敝姓林", "敝姓[人名]"],
+    ["我姓歐陽", "我姓[人名]"],
+    ["聯絡人：王小明", "聯絡人：[人名]"],
+    ["姓名 Amy Lin", "姓名 [人名]"],
+    ["我叫Amy", "我叫[人名]"],
+    ["王小明 0912345678", "[人名] [電話]"],
+    ["0912345678 王小明", "[電話] [人名]"],
+    ["王小明", "[人名]"],
+    ["你好\n王小明\n想洗外牆", "你好\n[人名]\n想洗外牆"],
+    ["請找王董", "請找[人名]"],
+    ["聯絡窗口是李小美", "聯絡窗口是[人名]"],
+    ["請聯絡張小明 他是總幹事", "請聯絡[人名] 他是總幹事"],
+    ["我先生叫陳小華", "我先生叫[人名]"],
+    ["住戶王小明想問", "住戶[人名]想問"],
+    ["(王小明)", "([人名])"],
+    ["王小明/0911222333", "[人名]/[電話]"],
+    ["我是Amy", "我是[人名]"],
+    ["Hi I'm Amy Lin", "Hi I'm [人名]"],
+    ["負責人王小明", "負責人[人名]"],
+    ["打給我太太林小美", "打給我太太[人名]"],
+    ["Amy Lin 0911222333", "[人名] [電話]"],
+    ["0911.222.333", "[電話]"],
+    ["手機零九一一二二二三三三", "手機[電話]"],
+    ["電話０９１２３４５６７８", "電話[電話]"],
+  ])
+  keepsAll(["我是管委會", "我是住戶", "我是高雄的客戶", "我是方便的", "我是主委想了解價格", "我叫不到人來洗", "我是要問價格", "高樓層", "總共多少", "費用是連工帶料嗎", "需要申請路權嗎", "方便嗎", "許多地方", "何時可以來"])
+})
+
+test("addresses without a road name are masked", () => {
+  masksAll([
+    ["測試里5鄰12號", "[地址]"],
+    ["住在測試村十鄰20之1號", "住在[地址]"],
+    ["12巷5號3樓", "[地址]"],
+    ["100號3樓之2", "[地址]"],
+    ["大安區測試里", "[地址]"],
+    ["新北市板橋區", "[地址:新北市]"],
+    ["臺中市北屯區想洗外牆", "[地址:台中市]想洗外牆"],
+    ["測試段123之4地號", "[地址]"],
+    ["台北市測試里5鄰12號", "[地址:台北市]"],
+    ["住測試名人巷", "住[地址]"],
+  ])
+  keepsAll(["12月5號可以嗎", "距離5公里", "大樓有12樓", "這里可以洗嗎", "巷子很窄", "在小巷裡", "高雄市可以洗嗎"])
+})
+
+test("site names are masked by their ending or by the words around them", () => {
+  masksAll([
+    ["我們幸福花園想洗外牆", "我們[案場]想洗外牆"],
+    ["幸福社區管委會想詢價", "[案場]想詢價"],
+    ["案名：測試之星", "案名：[案場]"],
+    ["社區叫測試之星", "社區叫[案場]"],
+    ["我們測試之星想洗外牆", "我們[案場]想洗外牆"],
+    ["我住測試之星，外牆很髒", "我住[案場]，外牆很髒"],
+    ["測試國小要清洗", "[案場]要清洗"],
+    ["測試集團詢問", "[案場]詢問"],
+    ["我們社區是測試天地", "我們社區是[案場]"],
+    ["住測試一品", "住[案場]"],
+    ["測試百貨旁邊", "[案場]旁邊"],
+  ])
+  keepsAll(["住宅社區", "商辦大樓", "我們管委會想詢價", "我們大樓想洗外牆", "我們這棟想洗外牆", "我們覺得價格太高想再考慮", "我們最近想洗外牆", "我們公司廠房屋頂要洗", "我們社區是二十年的老大樓", "商業中心可以洗嗎", "透天別墅"])
+})
+
+test("findResidue flags a bare id-like token and an unmasked LINE id", () => {
+  assert.deepEqual(findResidue("我的LINE ID是 testdemo", []), ["account"])
+  assert.deepEqual(findResidue("找 demo_test99", []), ["account"])
+})
