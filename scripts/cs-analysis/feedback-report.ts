@@ -49,18 +49,36 @@ export function topicsOf(text: string): string[] {
   return TOPICS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name)
 }
 
+/** Only a real date and time with its zone written out; Date.parse alone rolls Feb 30 over and assumes a zone. */
+function isTimestamp(v: unknown): boolean {
+  const m = typeof v === "string" && /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(v)
+  if (!m || Number.isNaN(Date.parse(m[0])) || Number.isNaN(Date.parse(`${m[1]}Z`))) return false
+  return new Date(`${m[1]}Z`).toISOString().startsWith(m[1])
+}
+
+type Shape = Record<string, (v: unknown) => boolean>
+const ROW: Shape = {
+  user_id: (v) => typeof v === "string" && v !== "",
+  role: (v) => v === "user" || v === "assistant",
+  content: (v) => typeof v === "string",
+  created_at: isTimestamp,
+}
+const END: Shape = { end: (v) => v === true, rows: Number.isInteger }
+
+/** Parses one line that must have exactly the fields of `shape`. */
+function parseLine(line: string, shape: Shape) {
+  const value = JSON.parse(line)
+  const fields = Object.keys(shape)
+  if (Object.keys(value).length !== fields.length || !fields.every((f) => Object.hasOwn(value, f) && shape[f](value[f]))) throw new Error("bad line")
+  return value
+}
+
 /** One JSON row per line, then `{"end":true,"rows":<count>}`. Throws unless the input is complete. */
 export function parseRows(input: string): Row[] {
-  const lines = input.replace(/\n$/, "").split("\n").map((l) => JSON.parse(l))
-  const end = lines.pop()
-  if (end?.end !== true || end.rows !== lines.length) throw new Error("incomplete input")
-  for (const row of lines) {
-    const texts = [row?.user_id, row?.content, row?.created_at]
-    if (!texts.every((t) => typeof t === "string") || !row.user_id || !/^(?:user|assistant)$/.test(row.role) || Number.isNaN(Date.parse(row.created_at))) {
-      throw new Error("bad row")
-    }
-  }
-  return lines
+  const lines = input.replace(/\n$/, "").split("\n")
+  const { rows } = parseLine(lines.pop()!, END)
+  if (rows !== lines.length) throw new Error("incomplete input")
+  return lines.map((line) => parseLine(line, ROW))
 }
 
 /** Null when there are too few customers. Merge months by widening the period, never by adding two reports. */
@@ -136,7 +154,8 @@ export function publishReport(read: () => string, period: Period, outDir: string
     const now = checkHistory(fs.readdirSync(outDir).filter((f) => f !== TEMP_FILE), period)
     if (now !== "ok") return now
     fs.writeFileSync(temp, report)
-    fs.linkSync(temp, path.join(outDir, `${from}_${to}.md`)) // fails if the report exists
+    // This is the moment of publishing. It fails if the report exists.
+    fs.linkSync(temp, path.join(outDir, `${from}_${to}.md`))
     return "ok"
   } finally {
     fs.rmSync(temp)

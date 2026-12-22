@@ -85,6 +85,21 @@ test("months follow Asia/Taipei, and photo-only customers are not counted", () =
   assert.match((buildReport(rows, JAN))!, /^客戶數：10$/m)
 })
 
+test("only real timestamps with a zone are accepted, and the month is the one in Taipei", () => {
+  const rowsAt = (at: string) => pipe([...crowd(9, "請問價格"), row("X", "請問價格", at)])
+  const outcome = (at: string) => inProcess(() => rowsAt(at)).outcome
+  // Ten customers only when the last one falls in January, Taipei time.
+  const inJanuary = ["2026-01-31T15:59:59Z", "2026-01-31T15:59:59.999999+00:00", "2025-12-31T16:00:00Z", "2026-01-01T00:00:00+08:00", "2026-01-31T23:59:59+08:00", "2026-02-01T00:30:00+09:00", "2026-01-31T10:00:00-05:00"]
+  const elsewhere = ["2026-01-31T16:00:00Z", "2026-02-01T00:00:00+08:00", "2025-12-31T23:59:59+08:00", "2026-01-31T11:00:00-05:00", "2024-02-29T12:00:00Z"]
+  const refused = [
+    "2026-01-31T16:30:00", "2026-01-31", "2026-01-31 16:30:00Z", "2026-01-31T16:30Z", "2026-01-31T16:30:00+0800", "2026-01-31T16:30:00+99:00", "Jan 31 2026 GMT", " 2026-01-31T12:00:00Z",
+    "2026-02-30T12:00:00Z", "2026-02-29T12:00:00Z", "2026-04-31T12:00:00+08:00", "2026-13-01T12:00:00Z", "2026-01-00T12:00:00Z", "2026-01-31T24:00:00Z", "2026-01-31T12:60:00Z",
+  ]
+  for (const at of inJanuary) assert.equal(outcome(at), "ok", at)
+  for (const at of elsewhere) assert.equal(outcome(at), "too-few-customers", at)
+  for (const at of refused) assert.equal(outcome(at), "threw", at)
+})
+
 test("topicsOf sorts typical questions", () => {
   const cases: [string, string[]][] = [
     ["洗一次大概多少錢", ["價格與報價方式"]],
@@ -210,6 +225,14 @@ test("incomplete or malformed input publishes nothing", () => {
     ["unknown role", pipe([...marked, { ...marked[0], role: MARK }])],
     ["content not text", pipe([...marked, { ...marked[0], content: { MARK } }])],
     ["bad date", pipe([...marked, { ...marked[0], created_at: MARK }])],
+    ["role in a list", pipe([...marked, { ...marked[0], role: ["user"] }])],
+    ["missing field", pipe([...marked, { user_id: "U1", role: "user", content: "" }])],
+    ["extra field in a row", pipe([...marked, { ...marked[0], note: MARK }])],
+    ["row that also claims the end", pipe([...marked, { ...marked[0], end: true, rows: 12 }])],
+    ["end line that carries a row", pipe(marked, { ...marked[0], end: true, rows: 12 })],
+    ["end line in the middle", pipe([{ end: true, rows: 0 }, ...marked])],
+    ["fractional count", pipe(marked, { end: true, rows: 12.5 })],
+    ["list as a row", pipe([...marked, ["U1", "user", "", "2026-01-10T12:00:00Z"]])],
   ]
   for (const [name, input] of cases) assert.deepEqual(inProcess(() => input), { outcome: "threw", files: {} }, name)
   assert.deepEqual(inProcess(() => good, { period: { from: "2026-01", to: "2099-01" } }).outcome, "failed", "month not over yet")
@@ -253,6 +276,47 @@ test("what appears in the folder while rows are read is seen before publishing",
   assert.deepEqual(during(write("2026-01_2026-02.md")), ["already-published", ["2026-01_2026-02.md"]])
   assert.deepEqual(during(write(".report.tmp")), ["threw", [".report.tmp"]], "another run is publishing")
   assert.deepEqual(during((out) => fs.rmSync(out, { recursive: true })), ["threw", []])
+})
+
+test("a report that appears at the very last moment is not overwritten", () => {
+  const link = fs.linkSync
+  fs.linkSync = (from, to) => (fs.writeFileSync(to, "earlier"), link(from, to))
+  try {
+    assert.deepEqual(inProcess(() => pipe(marked)), { outcome: "threw", files: { [JAN_FILE]: "earlier" } })
+  } finally {
+    fs.linkSync = link
+  }
+})
+
+test("a run killed around publishing leaves a state the next run stops at", async () => {
+  const killed = async (when: "before" | "after") => {
+    const dir = tempDir()
+    try {
+      const out = path.join(dir, "out")
+      const code = `
+        const fs = require("node:fs"), link = fs.linkSync, die = () => process.kill(process.pid, "SIGKILL")
+        fs.linkSync = (from, to) => { ${when === "before" ? "die()" : "link(from, to); die()"} }
+        process.argv = [process.argv[0], "cli", "2026-01", "2026-01", ${JSON.stringify(out)}]
+        require(${JSON.stringify(path.resolve(CLI[2]))})`
+      const child = spawn(process.execPath, ["--import", "tsx", "-e", code])
+      let output = ""
+      child.stdout.on("data", (d) => (output += d))
+      child.stderr.on("data", (d) => (output += d))
+      child.stdin.end(pipe(marked))
+      const signal = await new Promise((resolve) => child.on("close", (_, s) => resolve(s)))
+      const files = snapshot(out)
+      const next = start(["2026-01", "2026-01", out])
+      next.child.stdin.end(pipe(marked))
+      return { signal, output, files, next: (await next.done).output, unchanged: JSON.stringify(snapshot(out)) === JSON.stringify(files) }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const [before, after] = await Promise.all([killed("before"), killed("after")])
+  for (const r of [before, after]) assert.deepEqual([r.signal, r.output, r.next, r.unchanged], ["SIGKILL", "", "feedback-report: history-mismatch\n", true])
+  assert.deepEqual(Object.keys(before.files), [".report.tmp"], "not published")
+  assert.deepEqual(Object.keys(after.files), [".report.tmp", JAN_FILE], "published")
+  assert.ok(isAllowedOutput(after.files[JAN_FILE], JAN.from, JAN.to))
 })
 
 test("of two runs at once with overlapping months, only one publishes", { timeout: 60_000 }, async () => {
