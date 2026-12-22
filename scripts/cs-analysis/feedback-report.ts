@@ -1,9 +1,8 @@
 /**
  * Monthly topic statistics from the bot's conversations (Teddy LINE #3274, #3283).
  * Plan: ~/drone168/.harness/customer-feedback-stats-plan-20261222.md §2.
- * Customer text is read here and must not leave this process: not to a file, a log, an error message or a model.
- * Every report passes feedback-report-check.ts before it is written, and every failure prints one fixed code.
- * There is no database access here; the caller passes the rows in.
+ * Customer text is held in memory only: not written to a file, a log, an error message or a model.
+ * Everything here is synchronous, so nothing can still be running when a report is written.
  */
 import fs from "node:fs"
 import path from "node:path"
@@ -27,9 +26,7 @@ const MIN_GROUP = 3
 const PHOTO = "[客戶傳送了一張照片]"
 const MONTH = /^20\d{2}-(?:0[1-9]|1[0-2])$/
 const REPORT_FILE = /^(20\d{2}-(?:0[1-9]|1[0-2]))_(20\d{2}-(?:0[1-9]|1[0-2]))\.md$/
-/** One report file name per line, oldest first. */
-const LEDGER = "published.txt"
-const LOCK = ".lock"
+const TEMP_FILE = ".report.tmp"
 
 export interface Period {
   /** First and last month, "YYYY-MM" in Asia/Taipei. */
@@ -37,7 +34,12 @@ export interface Period {
   to: string
 }
 
-export type Rows = Iterable<unknown> | AsyncIterable<unknown>
+interface Row {
+  user_id: string
+  role: string
+  content: string
+  created_at: string
+}
 
 /** Taiwan has no DST. */
 const taipeiMonth = (ms: number) => new Date(ms + 8 * 3_600_000).toISOString().slice(0, 7)
@@ -47,19 +49,25 @@ export function topicsOf(text: string): string[] {
   return TOPICS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name)
 }
 
-function checkPeriod({ from, to }: Period) {
-  if (!MONTH.test(from) || !MONTH.test(to) || from > to) throw new Error("bad period")
+/** One JSON row per line, then `{"end":true,"rows":<count>}`. Throws unless the input is complete. */
+export function parseRows(input: string): Row[] {
+  const lines = input.replace(/\n$/, "").split("\n").map((l) => JSON.parse(l))
+  const end = lines.pop()
+  if (end?.end !== true || end.rows !== lines.length) throw new Error("incomplete input")
+  for (const row of lines) {
+    const texts = [row?.user_id, row?.content, row?.created_at]
+    if (!texts.every((t) => typeof t === "string") || !row.user_id || !/^(?:user|assistant)$/.test(row.role) || Number.isNaN(Date.parse(row.created_at))) {
+      throw new Error("bad row")
+    }
+  }
+  return lines
 }
 
 /** Null when there are too few customers. Merge months by widening the period, never by adding two reports. */
-export async function buildReport(rows: Rows, { from, to }: Period): Promise<string | null> {
-  checkPeriod({ from, to })
+export function buildReport(rows: Row[], { from, to }: Period): string | null {
   const customers = new Map<string, Set<string>>()
-  for await (const row of rows) {
-    const { user_id, role, content, created_at } = row as Record<string, unknown>
-    const at = new Date(created_at as string).getTime()
-    if (typeof user_id !== "string" || !user_id || typeof content !== "string" || Number.isNaN(at)) throw new Error("bad row")
-    const month = taipeiMonth(at)
+  for (const { user_id, role, content, created_at } of rows) {
+    const month = taipeiMonth(Date.parse(created_at))
     if (role !== "user" || content === PHOTO || month < from || month > to) continue
     const topics = customers.get(user_id) ?? new Set()
     topicsOf(content).forEach((t) => topics.add(t))
@@ -95,99 +103,42 @@ const nextMonth = (month: string) => {
 }
 
 /**
- * Whether `from` may be published next. Two reports sharing a month could be subtracted from each other, so months
- * follow on without overlap or gap, and the ledger must match the files: a missing report could otherwise be made again.
+ * The file names in `outDir` are the record of what was published. Two reports sharing a month could be subtracted
+ * from each other, so months must follow on without overlap or gap, and any other file stops the program.
  */
-function checkHistory(outDir: string, from: string, firstReport: boolean): "ok" | "already-published" | "history-mismatch" {
-  const reports = fs.readdirSync(outDir).filter((f) => REPORT_FILE.test(f)).sort()
-  const ledger = path.join(outDir, LEDGER)
-  if (!fs.existsSync(ledger)) return firstReport && reports.length === 0 ? "ok" : "history-mismatch"
-  const listed = fs.readFileSync(ledger, "utf8").split("\n").filter(Boolean)
-  const periods = listed.map((f) => REPORT_FILE.exec(f))
-  const inOrder = periods.every((m, i) => m !== null && m[1] <= m[2] && (i === 0 || m[1] === nextMonth(periods[i - 1]![2])))
-  if (firstReport || listed.length === 0 || !inOrder || listed.join() !== reports.join()) return "history-mismatch"
-  const last = periods[periods.length - 1]![2]
-  if (from <= last) return "already-published"
-  return from === nextMonth(last) ? "ok" : "history-mismatch"
+function checkHistory(names: string[], { from }: Period): "ok" | "already-published" | "history-mismatch" {
+  const periods = names.sort().map((f) => REPORT_FILE.exec(f))
+  if (!periods.every((m, i) => m && m[1] <= m[2] && (i === 0 || m[1] === nextMonth(periods[i - 1]![2])))) return "history-mismatch"
+  const last = periods.at(-1)?.[2]
+  if (last && from <= last) return "already-published"
+  return !last || from === nextMonth(last) ? "ok" : "history-mismatch"
 }
 
-/** Report and ledger together or neither. Temporary files live in the lock folder, which only this run owns. */
-function publish(outDir: string, name: string, text: string) {
-  const file = path.join(outDir, name)
-  const ledger = path.join(outDir, LEDGER)
-  const temp = (n: string, body: string) => {
-    fs.writeFileSync(path.join(outDir, LOCK, n), body, { mode: 0o600, flag: "wx" })
-    return path.join(outDir, LOCK, n)
-  }
-  const before = fs.existsSync(ledger) ? fs.readFileSync(ledger, "utf8") : ""
-  const report = temp("report", text)
-  const list = temp("ledger", `${before}${name}\n`)
-  fs.linkSync(report, file) // fails if the report exists
+export type Outcome = "ok" | "failed" | "too-few-customers" | "already-published" | "history-mismatch"
+
+/** Writes `<outDir>/<from>_<to>.md` from the rows `read` returns. Throws on any error; the caller must not print it. */
+export function publishReport(read: () => string, period: Period, outDir: string): Outcome {
+  const { from, to } = period
+  // A month still running would have to be published twice.
+  if (!MONTH.test(from) || !MONTH.test(to) || from > to || to >= taipeiMonth(Date.now())) return "failed"
+  fs.mkdirSync(outDir, { recursive: true, mode: 0o700 })
+  const before = checkHistory(fs.readdirSync(outDir), period)
+  if (before !== "ok") return before
+
+  const report = buildReport(parseRows(read()), period)
+  if (report === null) return "too-few-customers"
+  if (!isAllowedOutput(report, from, to)) return "failed"
+
+  // "wx" on one fixed name lets a single run through here, so the second look at the folder can be trusted.
+  const temp = path.join(outDir, TEMP_FILE)
+  fs.writeFileSync(temp, "", { mode: 0o600, flag: "wx" })
   try {
-    fs.renameSync(list, ledger)
-  } catch (err) {
-    fs.rmSync(file)
-    throw err
+    const now = checkHistory(fs.readdirSync(outDir).filter((f) => f !== TEMP_FILE), period)
+    if (now !== "ok") return now
+    fs.writeFileSync(temp, report)
+    fs.linkSync(temp, path.join(outDir, `${from}_${to}.md`)) // fails if the report exists
+    return "ok"
+  } finally {
+    fs.rmSync(temp)
   }
-}
-
-const STATUS = { ok: 0, failed: 1, "too-few-customers": 3, "already-published": 4, "history-mismatch": 5, busy: 6 }
-
-/**
- * Loads, counts and writes `<outDir>/<from>_<to>.md`, prints one fixed code and ends the process with its status.
- *
- * `outDir` is the record of what was published. NEVER delete, move or edit a report or published.txt there; hand out
- * copies. The program stops when they disagree. `firstReport` starts the record and is valid once only.
- * A killed run leaves `.lock` behind and later runs print "busy": check that nothing is running, then remove it.
- *
- * Nothing is written until the event loop is empty, so work the loader left behind can still fail the run. The loader
- * must close its connections, or the program waits forever.
- * Errors are dropped on purpose, name included: a database error can quote the row it failed on.
- */
-export function runFeedbackReport(
-  load: (period: Readonly<Period>) => Rows,
-  { from, to, outDir, firstReport = false }: Period & { outDir: string; firstReport?: boolean }
-): void {
-  let locked = false
-  const end = (code: keyof typeof STATUS): never => {
-    try {
-      if (locked) fs.rmSync(path.join(outDir, LOCK), { recursive: true, force: true })
-    } catch {
-      code = "failed"
-    }
-    process.stdout.write(`feedback-report: ${code}\n`)
-    process.exit(STATUS[code])
-  }
-  // Both events, because Node's --unhandled-rejections mode can print a rejection instead of throwing it.
-  process.on("uncaughtException", () => end("failed"))
-  process.on("unhandledRejection", () => end("failed"))
-
-  const prepare = async () => {
-    checkPeriod({ from, to })
-    // A month still running would have to be published twice.
-    if (to >= taipeiMonth(Date.now())) return end("failed")
-    if (!fs.existsSync(outDir)) {
-      if (!firstReport) return end("history-mismatch")
-      fs.mkdirSync(outDir, { recursive: true, mode: 0o700 })
-    }
-    // One run at a time from here to the end, before any conversation is read.
-    try {
-      fs.mkdirSync(path.join(outDir, LOCK), { mode: 0o700 })
-    } catch (err) {
-      return end((err as NodeJS.ErrnoException).code === "EEXIST" ? "busy" : "failed")
-    }
-    locked = true
-    const history = checkHistory(outDir, from, firstReport)
-    if (history !== "ok") return end(history)
-
-    // The loader gets its own frozen copy; what it does cannot change the period reported.
-    const report = await buildReport(load(Object.freeze({ from, to })), { from, to })
-    if (report === null) return end("too-few-customers")
-    if (!isAllowedOutput(report, from, to)) return end("failed")
-    process.once("beforeExit", () => {
-      publish(outDir, `${from}_${to}.md`, report)
-      end("ok")
-    })
-  }
-  prepare().catch(() => end("failed"))
 }

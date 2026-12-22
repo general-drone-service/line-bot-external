@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
-import { execFile } from "node:child_process"
+import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { buildReport, topicsOf } from "../scripts/cs-analysis/feedback-report"
+import { buildReport, publishReport, topicsOf } from "../scripts/cs-analysis/feedback-report"
 import { isAllowedOutput } from "../scripts/cs-analysis/feedback-report-check"
 
 // All conversations below are synthetic.
@@ -15,8 +15,8 @@ const crowd = (n: number, text: string, start = 0) => Array.from({ length: n }, 
 const JAN = { from: "2026-01", to: "2026-01" }
 const line = (report: string | null, topic: string) => report!.split("\n").find((l) => l.startsWith(`| ${topic} |`))
 
-test("a report holds the fixed layout, counted per customer", async () => {
-  const report = await buildReport([...crowd(6, "請問價格多少"), ...crowd(6, "再問一次報價"), ...crowd(4, "施工安全嗎", 6), row(0, "您好，價格是", undefined, "assistant")], JAN)
+test("a report holds the fixed layout, counted per customer", () => {
+  const report = buildReport([...crowd(6, "請問價格多少"), ...crowd(6, "再問一次報價"), ...crowd(4, "施工安全嗎", 6), row(0, "您好，價格是", undefined, "assistant")], JAN)
   assert.equal(
     report,
     [
@@ -41,40 +41,48 @@ test("a report holds the fixed layout, counted per customer", async () => {
   )
 })
 
-test("small groups are hidden on both sides", async () => {
-  const cell = async (n: number) => line(await buildReport([...crowd(n, "請問價格"), ...crowd(12 - n, "你好", n)], JAN), "價格與報價方式")
-  assert.equal(await cell(0), "| 價格與報價方式 | 少於 3 | — |")
-  assert.equal(await cell(2), "| 價格與報價方式 | 少於 3 | — |")
-  assert.equal(await cell(3), "| 價格與報價方式 | 3 | 25% |")
-  assert.equal(await cell(9), "| 價格與報價方式 | 9 | 75% |")
-  assert.equal(await cell(10), "| 價格與報價方式 | 幾乎全部 | — |")
-  assert.equal(await cell(11), "| 價格與報價方式 | 幾乎全部 | — |")
-  assert.equal(await cell(12), "| 價格與報價方式 | 12 | 100% |")
+test("small groups are hidden on both sides", () => {
+  const cell = (n: number) => line(buildReport([...crowd(n, "請問價格"), ...crowd(12 - n, "你好", n)], JAN), "價格與報價方式")
+  assert.equal(cell(0), "| 價格與報價方式 | 少於 3 | — |")
+  assert.equal(cell(2), "| 價格與報價方式 | 少於 3 | — |")
+  assert.equal(cell(3), "| 價格與報價方式 | 3 | 25% |")
+  assert.equal(cell(9), "| 價格與報價方式 | 9 | 75% |")
+  assert.equal(cell(10), "| 價格與報價方式 | 幾乎全部 | — |")
+  assert.equal(cell(11), "| 價格與報價方式 | 幾乎全部 | — |")
+  assert.equal(cell(12), "| 價格與報價方式 | 12 | 100% |")
 })
 
-test("every report the generator can make passes the separate check", async () => {
+test("every report the generator can make passes the separate check", () => {
   const texts = ["請問價格", "有做太陽能嗎", "危險嗎", "很吵嗎", "要幾天", "水垢", "漏水", "很失望", "你好"]
   for (let total = 10; total <= 20; total++)
     for (let n = 0; n <= total; n++) {
       const rows = [...crowd(n, texts[n % 9]), ...crowd(total - n, texts[(n + total) % 9], n)]
-      assert.ok(isAllowedOutput((await buildReport(rows, JAN))!, JAN.from, JAN.to), `${n} of ${total}`)
+      assert.ok(isAllowedOutput((buildReport(rows, JAN))!, JAN.from, JAN.to), `${n} of ${total}`)
     }
 })
 
-test("fewer than 10 customers gives no report, and months are merged by customer", async () => {
-  assert.equal(await buildReport(crowd(9, "請問價格"), JAN), null)
-  assert.notEqual(await buildReport(crowd(10, "請問價格"), JAN), null)
-  const feb = (start: number) => crowd(6, "請問價格", start).map((r) => ({ ...r, created_at: "2026-02-10T12:00:00Z" }))
-  const both = { from: "2026-01", to: "2026-02" }
-  assert.equal(await buildReport([...crowd(6, "請問價格"), ...feb(2)], both), null, "8 distinct customers")
-  assert.match((await buildReport([...crowd(6, "請問價格"), ...feb(6)], both))!, /^客戶數：12$/m)
+test("shares round to 0% and 100% in large months and still pass the check", () => {
+  for (const [n, total, cell] of [[3, 600, "3 | 1%"], [3, 601, "3 | 0%"], [597, 600, "597 | 100%"], [596, 600, "596 | 99%"], [998, 1001, "998 | 100%"], [1001, 1001, "1001 | 100%"]] as const) {
+    const report = buildReport([...crowd(n, "請問價格"), ...crowd(total - n, "你好", n)], JAN)!
+    assert.equal(line(report, "價格與報價方式"), `| 價格與報價方式 | ${cell} |`)
+    assert.ok(isAllowedOutput(report, JAN.from, JAN.to), cell)
+  }
 })
 
-test("months follow Asia/Taipei, and photo-only customers are not counted", async () => {
+test("fewer than 10 customers gives no report, and months are merged by customer", () => {
+  assert.equal(buildReport(crowd(9, "請問價格"), JAN), null)
+  assert.notEqual(buildReport(crowd(10, "請問價格"), JAN), null)
+  const feb = (start: number) => crowd(6, "請問價格", start).map((r) => ({ ...r, created_at: "2026-02-10T12:00:00Z" }))
+  const both = { from: "2026-01", to: "2026-02" }
+  assert.equal(buildReport([...crowd(6, "請問價格"), ...feb(2)], both), null, "8 distinct customers")
+  assert.match((buildReport([...crowd(6, "請問價格"), ...feb(6)], both))!, /^客戶數：12$/m)
+})
+
+test("months follow Asia/Taipei, and photo-only customers are not counted", () => {
   const inside = ["2025-12-31T16:00:00Z", "2026-01-31T15:59:59Z"]
   const outside = ["2025-12-31T15:59:59Z", "2026-01-31T16:00:00Z"]
   const rows = [...crowd(8, "請問價格"), ...[...inside, ...outside].map((t, i) => row(100 + i, "請問價格", t)), row(200, "[客戶傳送了一張照片]")]
-  assert.match((await buildReport(rows, JAN))!, /^客戶數：10$/m)
+  assert.match((buildReport(rows, JAN))!, /^客戶數：10$/m)
 })
 
 test("topicsOf sorts typical questions", () => {
@@ -93,8 +101,8 @@ test("topicsOf sorts typical questions", () => {
   for (const [text, want] of cases) assert.deepEqual(topicsOf(text).sort(), [...want].sort(), text)
 })
 
-test("the check rejects any other word and any number that names a small group", async () => {
-  const good = (await buildReport([...crowd(6, "請問價格"), ...crowd(6, "你好", 6)], JAN))!
+test("the check rejects any other word and any number that names a small group", () => {
+  const good = (buildReport([...crowd(6, "請問價格"), ...crowd(6, "你好", 6)], JAN))!
   const allowed = (text: string, from = JAN.from, to = JAN.to) => isAllowedOutput(text, from, to)
   assert.ok(allowed(good))
   assert.ok(!allowed(good, "2026-01", "2026-02"), "title and file name must cover the same months")
@@ -126,151 +134,138 @@ test("the check rejects any other word and any number that names a small group",
 })
 
 const MARK = "SYNTHMARK標記"
-const MODULE = path.resolve("scripts/cs-analysis/feedback-report.ts")
+const CLI = ["--import", "tsx", "scripts/cs-analysis/feedback-report-cli.ts"]
 const JAN_FILE = "2026-01_2026-01.md"
-const LEDGER = "published.txt"
-type Options = { from?: string; to?: string; first?: boolean; before?: (outDir: string) => void; node?: string[]; out?: string }
-/** Runs the program in its own process with a loader given as source, and returns everything it left behind. */
-function run(loader: string, { from = "2026-01", to = "2026-01", first = true, before, node = [], out: shared }: Options = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `feedback-${MARK}-`))
-  const out = shared ?? path.join(dir, "out")
-  before?.(out)
-  const code = `
-    import fs from "node:fs"
-    import { runFeedbackReport } from ${JSON.stringify(MODULE)}
-    const M = ${JSON.stringify(MARK)}
-    const outDir = ${JSON.stringify(out)}
-    const rows = Array.from({ length: 12 }, (_, i) => ({ user_id: M + i, role: "user", content: "請問價格 " + M + i, created_at: "2026-01-10T12:00:00Z" }))
-    const leaky = () => Object.assign(new Error(M), { name: M, stack: M, detail: rows, cause: new Error(M) })
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-    ${loader}
-    runFeedbackReport(load, { from: ${JSON.stringify(from)}, to: ${JSON.stringify(to)}, outDir, firstReport: ${first} })
-  `
-  return new Promise<{ status: number; output: string; files: string[]; body: string; modes: number[] }>((resolve) => {
-    execFile(process.execPath, [...node, "--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8" }, (err, stdout, stderr) => {
-      // Dot files included: a leftover lock or temporary file must show up here.
-      const files = fs.existsSync(out) && fs.statSync(out).isDirectory() ? fs.readdirSync(out).sort() : []
-      const plain = files.map((f) => path.join(out, f)).filter((f) => fs.statSync(f).isFile())
-      const result = {
-        status: err ? Number(err.code) : 0,
-        output: stdout + stderr,
-        files,
-        body: plain.map((f) => fs.readFileSync(f, "utf8")).join("|"),
-        modes: plain.map((f) => fs.statSync(f).mode & 0o777),
-      }
-      fs.rmSync(dir, { recursive: true, force: true })
-      resolve(result)
-    })
-  })
+const marked = Array.from({ length: 12 }, (_, i) => row(MARK + i, `請問價格 ${MARK}${i}\u2028第二行\n第三行`))
+const pipe = (rows: unknown[], end: unknown = { end: true, rows: rows.length }) => [...rows, end].map((r) => JSON.stringify(r) + "\n").join("")
+
+const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), `feedback-${MARK}-`))
+/** Everything in the folder, dot files included: a leftover temporary file must show up here. */
+const snapshot = (dir: string) => (fs.existsSync(dir) ? Object.fromEntries(fs.readdirSync(dir).sort().map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")])) : {})
+/** Starts the real command; `output` is stdout and stderr together. */
+function start(args: string[]) {
+  const child = spawn(process.execPath, [...CLI, ...args])
+  let output = ""
+  child.stdout.on("data", (d) => (output += d))
+  child.stderr.on("data", (d) => (output += d))
+  child.stdin.on("error", () => {}) // the program may stop before it reads
+  return { child, done: new Promise<{ status: number | null; output: string }>((resolve) => child.on("close", (status) => resolve({ status, output }))) }
 }
-/** A folder where `names` were published, listed in the ledger unless `ledger` says otherwise. */
-const published = (names: string[], ledger = names) => (out: string) => {
-  fs.mkdirSync(out)
-  for (const n of names) fs.writeFileSync(path.join(out, n), "earlier")
-  fs.writeFileSync(path.join(out, LEDGER), ledger.map((n) => n + "\n").join(""))
-}
-/** Leaves a file behind if conversations are read at all. */
-const READS = `const load = () => { fs.writeFileSync(outDir + "/was-read", ""); return rows }`
-
-test("a real run writes the report and the ledger for the owner only, and prints only a fixed code", async () => {
-  const r = await run(`const load = async function* () { yield* rows }`)
-  assert.deepEqual([r.status, r.output, r.files, r.modes], [0, "feedback-report: ok\n", [JAN_FILE, LEDGER], [0o600, 0o600]])
-  const [report, ledger] = r.body.split(/\|(?=2026-01_)/)
-  assert.ok(isAllowedOutput(report, JAN.from, JAN.to))
-  assert.equal(ledger, `${JAN_FILE}\n`)
-  assert.ok(!r.body.includes(MARK))
-})
-
-test("no failure leaves customer text in the output, the errors or a file", async () => {
-  const late = `const load = async function* () { yield* rows; setTimeout(() => Promise.reject(leaky()), 20) }`
-  const cases: [name: string, code: string, loader: string, options?: Options][] = [
-    ["query fails at once", "failed", `const load = () => { throw leaky() }`],
-    ["query rejects", "failed", `const load = async function* () { await sleep(1); throw leaky() }`],
-    ["query fails midway", "failed", `const load = async function* () { yield* rows; throw leaky() }`],
-    ["throws a bare string", "failed", `const load = () => { throw M }`],
-    ["bad row while classifying", "failed", `const load = async function* () { yield* rows; yield { user_id: M, role: "user", content: { M }, created_at: M } }`],
-    ["bad date", "failed", `const load = async function* () { yield* rows; yield { ...rows[0], created_at: M } }`],
-    ["getter throws while classifying", "failed", `const load = async function* () { yield* rows; yield { ...rows[0], get content() { throw leaky() } } }`],
-    ["unhandled rejection while loading", "failed", `const load = async function* () { yield* rows; Promise.reject(leaky()); await sleep(200) }`],
-    ["uncaught exception while loading", "failed", `const load = async function* () { yield* rows; setTimeout(() => { throw leaky() }, 1); await sleep(200) }`],
-    ["rejection after the last row", "failed", late],
-    ["rejection after the last row, warn mode", "failed", late, { node: ["--unhandled-rejections=warn"] }],
-    ["exception after the last row", "failed", `const load = async function* () { yield* rows; setTimeout(() => { throw leaky() }, 20) }`],
-    ["bad period", "failed", `const load = () => rows`, { from: MARK }],
-    ["month not over yet", "failed", `const load = () => rows`, { to: "2099-01" }],
-    ["too few customers", "too-few-customers", `const load = () => rows.slice(0, 9)`],
-    ["loader tries to change the period", "failed", `const load = (p) => { p.to = "2026-02"; return rows }`],
-    ["temporary file cannot be written", "failed", `const load = () => { fs.mkdirSync(outDir + "/.lock/report"); return rows }`],
-    ["ledger cannot be replaced", "failed", `const load = () => { fs.mkdirSync(outDir + "/.lock/ledger"); return rows }`],
-  ]
-  const results = await Promise.all(cases.map(([, , loader, options]) => run(loader, options)))
-  results.forEach((r, i) => {
-    const [name, code] = cases[i]
-    assert.equal(r.output, `feedback-report: ${code}\n`, name)
-    assert.notEqual(r.status, 0, name)
-    assert.deepEqual(r.files, [], name)
-  })
-})
-
-test("a failure at the last step removes the new report and keeps what was there", async () => {
-  const [taken, noLedger] = await Promise.all([
-    // The report appears while loading, after the history check has passed.
-    run(`const load = () => { fs.writeFileSync(outDir + "/${JAN_FILE}", "earlier"); return rows }`),
-    // Replacing the ledger fails once the report is already in place.
-    run(`const load = () => { fs.renameSync = () => { throw leaky() }; return rows }`, { first: false, before: published(["2025-12_2025-12.md"]) }),
-  ])
-  assert.deepEqual([taken.output, taken.files, taken.body], ["feedback-report: failed\n", [JAN_FILE], "earlier"])
-  assert.deepEqual([noLedger.output, noLedger.files, noLedger.body], ["feedback-report: failed\n", ["2025-12_2025-12.md", LEDGER], "earlier|2025-12_2025-12.md\n"])
-})
-
-test("a run stops before reading unless the next month follows an intact record", async () => {
-  const feb = "2026-02_2026-02.md"
-  const cases: [name: string, code: string, options: Options][] = [
-    ["same month", "already-published", { before: published([JAN_FILE]) }],
-    ["longer period around it", "already-published", { from: "2025-12", to: "2026-02", before: published([JAN_FILE]) }],
-    ["partial overlap", "already-published", { to: "2026-02", before: published(["2025-11_2026-01.md"]) }],
-    ["month inside a longer one", "already-published", { from: "2026-02", to: "2026-02", before: published(["2026-01_2026-03.md"]) }],
-    ["a month is skipped", "history-mismatch", { from: "2026-03", to: "2026-03", before: published([JAN_FILE]) }],
-    ["last report deleted", "history-mismatch", { from: "2026-02", to: "2026-02", before: published([JAN_FILE], [JAN_FILE, feb]) }],
-    ["earlier report deleted", "history-mismatch", { from: "2026-03", to: "2026-03", before: published([feb], [JAN_FILE, feb]) }],
-    ["report not in the ledger", "history-mismatch", { from: "2026-03", to: "2026-03", before: published([JAN_FILE, feb], [JAN_FILE]) }],
-    ["ledger skips a month", "history-mismatch", { from: "2026-02", to: "2026-02", before: published(["2025-11_2025-11.md", JAN_FILE]) }],
-    ["ledger edited", "history-mismatch", { from: "2026-02", to: "2026-02", before: published([JAN_FILE], [JAN_FILE, MARK]) }],
-    ["ledger emptied", "history-mismatch", { before: published([], []) }],
-    ["ledger deleted", "history-mismatch", { from: "2026-02", to: "2026-02", before: (out) => { published([JAN_FILE])(out); fs.rmSync(path.join(out, LEDGER)) } }],
-    ["another run holds the lock", "busy", { before: (out) => { published(["2025-12_2025-12.md"])(out); fs.mkdirSync(path.join(out, ".lock")) } }],
-  ]
-  await Promise.all(
-    cases.map(async ([name, code, options]) => {
-      let kept: string[] = []
-      const before = (out: string) => { options.before!(out); kept = fs.readdirSync(out).sort() }
-      const r = await run(READS, { first: false, ...options, before })
-      assert.deepEqual([r.output, r.files], [`feedback-report: ${code}\n`, kept], name)
-    })
-  )
-  const [noFolder, firstAgain] = await Promise.all([run(READS, { first: false }), run(READS, { from: "2026-02", to: "2026-02", before: published([JAN_FILE]) })])
-  assert.deepEqual([noFolder.output, noFolder.files], ["feedback-report: history-mismatch\n", []], "folder moved away")
-  assert.deepEqual([firstAgain.output, firstAgain.files], ["feedback-report: history-mismatch\n", [JAN_FILE, LEDGER]], "firstReport twice")
-})
-
-test("the month after the last report is published and added to the ledger", async () => {
-  const r = await run(`const load = () => rows`, { first: false, before: published(["2025-11_2025-12.md"]) })
-  assert.deepEqual([r.output, r.files], ["feedback-report: ok\n", ["2025-11_2025-12.md", JAN_FILE, LEDGER]])
-  assert.ok(r.body.endsWith(`2025-11_2025-12.md\n${JAN_FILE}\n`))
-})
-
-test("of two runs at once with overlapping months, only one reads and publishes", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feedback-two-"))
-  const out = path.join(dir, "out")
-  published(["2025-12_2025-12.md"])(out)
-  const slow = (tag: string) => `const load = async function* () { fs.writeFileSync(outDir + "/read-${tag}", ""); await sleep(1500); yield* rows }`
+/** Runs it on `input` with a new output folder. */
+async function run(input: string, { from = "2026-01", to = "2026-01" } = {}) {
+  const dir = tempDir()
   try {
-    const both = await Promise.all([run(slow("a"), { first: false, out }), run(slow("b"), { first: false, to: "2026-02", out })])
-    assert.deepEqual(both.map((r) => r.output).sort(), ["feedback-report: busy\n", "feedback-report: ok\n"])
-    const files = fs.readdirSync(out)
-    assert.equal(files.filter((f) => f.startsWith("read-")).length, 1)
-    assert.equal(files.filter((f) => f.startsWith("2026-01")).length, 1)
+    const folder = path.join(dir, "out")
+    const { child, done } = start([from, to, folder])
+    child.stdin.end(input)
+    const { status, output } = await done
+    const mode = fs.existsSync(path.join(folder, JAN_FILE)) ? fs.statSync(path.join(folder, JAN_FILE)).mode & 0o777 : 0
+    return { status, output, files: snapshot(folder), mode }
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test("a real run writes one owner-only report and prints only a fixed code", async () => {
+  const r = await run(pipe(marked))
+  assert.deepEqual([r.status, r.output, Object.keys(r.files), r.mode], [0, "feedback-report: ok\n", [JAN_FILE], 0o600])
+  assert.ok(isAllowedOutput(r.files[JAN_FILE], JAN.from, JAN.to))
+  assert.ok(!r.files[JAN_FILE].includes(MARK))
+})
+
+/** The same steps in this process, with `names` already in the folder. "threw" is what the command prints as "failed". */
+function inProcess(read: (out: string) => string, { period = JAN, names = [] as string[] } = {}) {
+  const dir = tempDir()
+  try {
+    const out = path.join(dir, "out")
+    if (names.length) fs.mkdirSync(out)
+    for (const n of names) fs.writeFileSync(path.join(out, n), "earlier")
+    let outcome: string
+    try {
+      outcome = publishReport(() => read(out), period, out)
+    } catch {
+      outcome = "threw"
+    }
+    return { outcome, files: snapshot(out) }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test("incomplete or malformed input publishes nothing", () => {
+  const good = pipe(marked)
+  const cases: [name: string, input: string][] = [
+    ["empty", ""],
+    ["no end line", marked.map((r) => JSON.stringify(r) + "\n").join("")],
+    ["cut inside a row", good.slice(0, good.length / 2)],
+    ["count too high", pipe(marked, { end: true, rows: 13 })],
+    ["count too low", pipe(marked, { end: true, rows: 11 })],
+    ["count as text", pipe(marked, { end: true, rows: "12" })],
+    ["row after the end", good + JSON.stringify(marked[0]) + "\n"],
+    ["two end lines", good + JSON.stringify({ end: true, rows: 13 }) + "\n"],
+    ["blank line", good.replace("\n", "\n\n")],
+    ["not JSON", MARK + "\n" + good],
+    ["null row", pipe([...marked, null])],
+    ["no customer", pipe([...marked, { ...marked[0], user_id: "" }])],
+    ["unknown role", pipe([...marked, { ...marked[0], role: MARK }])],
+    ["content not text", pipe([...marked, { ...marked[0], content: { MARK } }])],
+    ["bad date", pipe([...marked, { ...marked[0], created_at: MARK }])],
+  ]
+  for (const [name, input] of cases) assert.deepEqual(inProcess(() => input), { outcome: "threw", files: {} }, name)
+  assert.deepEqual(inProcess(() => good, { period: { from: "2026-01", to: "2099-01" } }).outcome, "failed", "month not over yet")
+})
+
+test("a failing command prints a fixed code and none of the customer's text", async () => {
+  const good = pipe(marked)
+  const [notJson, cut, badMonth, few] = await Promise.all([run(MARK + "\n" + good), run(good.slice(0, good.length / 2)), run(good, { from: MARK }), run(pipe(marked.slice(0, 9)))])
+  for (const r of [notJson, cut, badMonth]) assert.deepEqual([r.status, r.output, r.files], [1, "feedback-report: failed\n", {}])
+  assert.deepEqual([few.status, few.output, few.files], [2, "feedback-report: too-few-customers\n", {}])
+})
+
+test("a run stops, leaving the folder alone, unless the next month follows the reports there", () => {
+  const cases: [name: string, code: string, names: string[], from: string, to: string][] = [
+    ["same month", "already-published", [JAN_FILE], "2026-01", "2026-01"],
+    ["longer period around it", "already-published", [JAN_FILE], "2025-12", "2026-02"],
+    ["partial overlap", "already-published", ["2025-11_2026-01.md"], "2026-01", "2026-02"],
+    ["month inside a longer one", "already-published", ["2026-01_2026-03.md"], "2026-02", "2026-02"],
+    ["month skipped", "history-mismatch", [JAN_FILE], "2026-03", "2026-03"],
+    ["earlier report missing", "history-mismatch", ["2025-10_2025-10.md", "2025-12_2025-12.md"], "2026-01", "2026-01"],
+    ["reports overlap", "history-mismatch", ["2025-10_2025-12.md", "2025-12_2025-12.md"], "2026-01", "2026-01"],
+    ["reversed name", "history-mismatch", ["2025-12_2025-11.md"], "2026-01", "2026-01"],
+    ["unknown file", "history-mismatch", ["2025-12_2025-12.md", "notes.md"], "2026-01", "2026-01"],
+    ["left by a killed run", "history-mismatch", [".report.tmp"], "2026-01", "2026-01"],
+  ]
+  const mustNotRead = () => assert.fail("read the conversations")
+  for (const [name, code, names, from, to] of cases) {
+    const kept = Object.fromEntries(names.sort().map((n) => [n, "earlier"]))
+    assert.deepEqual(inProcess(mustNotRead, { period: { from, to }, names }), { outcome: code, files: kept }, name)
+  }
+  const next = inProcess(() => pipe(marked), { names: ["2025-10_2025-10.md", "2025-11_2025-12.md"] })
+  assert.deepEqual([next.outcome, Object.keys(next.files)], ["ok", ["2025-10_2025-10.md", "2025-11_2025-12.md", JAN_FILE]])
+})
+
+test("what appears in the folder while rows are read is seen before publishing", () => {
+  const during = (change: (out: string) => void) => {
+    const { outcome, files } = inProcess((out) => (change(out), pipe(marked)))
+    return [outcome, Object.keys(files)]
+  }
+  const write = (name: string) => (out: string) => fs.writeFileSync(path.join(out, name), "earlier")
+  assert.deepEqual(during(write("2026-01_2026-02.md")), ["already-published", ["2026-01_2026-02.md"]])
+  assert.deepEqual(during(write(".report.tmp")), ["threw", [".report.tmp"]], "another run is publishing")
+  assert.deepEqual(during((out) => fs.rmSync(out, { recursive: true })), ["threw", []])
+})
+
+test("of two runs at once with overlapping months, only one publishes", { timeout: 60_000 }, async () => {
+  const dir = tempDir()
+  const out = path.join(dir, "out")
+  const runs = ["2026-01", "2026-02"].map((to) => start(["2026-01", to, out]))
+  try {
+    runs.forEach(({ child }) => child.stdin.end(pipe(marked)))
+    const outputs = (await Promise.all(runs.map((r) => r.done))).map((r) => r.output)
+    assert.equal(outputs.filter((o) => o === "feedback-report: ok\n").length, 1, outputs.join())
+    assert.equal(fs.readdirSync(out).length, 1)
+  } finally {
+    runs.forEach(({ child }) => child.kill())
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
