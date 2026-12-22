@@ -151,7 +151,7 @@ test("LINE ids are masked, whether typed by the customer or the platform's own u
     ["加我賴 testdemo", "加我[帳號]"],
     ["ID testdemo", "[帳號]"],
     ["ＬＩＮＥ ＩＤ：ｔｅｓｔ９９", "LINE ID：[帳號]"],
-    ["Line搜尋@168demo", "[帳號]"],
+    ["Line搜尋@168demo", "Line搜尋[帳號]"],
     ["demo_test99", "[帳號]"],
     ["LINE ID：0912 345 678", "LINE ID：[電話]"],
     ["LINE ID：notify", "[帳號]"],
