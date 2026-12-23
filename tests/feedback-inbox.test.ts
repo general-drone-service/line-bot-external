@@ -143,32 +143,86 @@ test("a run that fails at any step delivers nothing, and the month can be delive
   assert.equal(made().length, 2)
 })
 
+/** Runs `deliver` in a process of its own and kills it right before or after it publishes. */
+function killedRun(when: "before" | "after", report: string, out: string) {
+  const code = `
+    const fs = require("node:fs"), rename = fs.renameSync, die = () => process.kill(process.pid, "SIGKILL")
+    fs.renameSync = (from, to) => { ${when === "before" ? "die()" : "rename(from, to); die()"} }
+    require("./scripts/cs-analysis/feedback-inbox.ts").deliver(${JSON.stringify(report)}, ${JSON.stringify(out)}, "${TODAY}")`
+  const child = spawnSync(process.execPath, ["--import", "tsx", "-e", code], { encoding: "utf8", timeout: 60_000 })
+  assert.equal(child.signal, "SIGKILL", child.stderr)
+}
+/** Every unpublished folder in `out` with the text of its files. */
+const unpublished = (out: string) =>
+  fs.readdirSync(out).filter((name) => name.startsWith(".inbox")).map((name) => [name, ...fs.readdirSync(path.join(out, name)).sort().map((f) => fs.readFileSync(path.join(out, name, f), "utf8"))])
+
 test("a killed run has delivered the whole month or nothing", (t) => {
-  const kill = (when: "before" | "after", report: string, out: string) => {
-    const code = `
-      const fs = require("node:fs"), rename = fs.renameSync, die = () => process.kill(process.pid, "SIGKILL")
-      fs.renameSync = (from, to) => { ${when === "before" ? "die()" : "rename(from, to); die()"} }
-      require("./scripts/cs-analysis/feedback-inbox.ts").deliver(${JSON.stringify(report)}, ${JSON.stringify(out)}, "${TODAY}")`
-    const child = spawnSync(process.execPath, ["--import", "tsx", "-e", code], { encoding: "utf8", timeout: 60_000 })
-    assert.equal(child.signal, "SIGKILL", child.stderr)
-  }
   const a = folders(t)
   const early = a.save(reportOf([5, 4]))
-  kill("before", early, a.out)
-  assert.deepEqual(fs.readdirSync(a.out), [".inbox.tmp"])
-  // The same state as a run that is still going: a second one must stop and leave it alone.
-  assert.throws(() => deliver(early, a.out, TODAY), { code: "EEXIST" })
-  assert.deepEqual(fs.readdirSync(a.out), [".inbox.tmp"])
-  fs.rmSync(path.join(a.out, ".inbox.tmp"), { recursive: true })
+  killedRun("before", early, a.out)
+  const left = unpublished(a.out)
+  assert.deepEqual([left.length, left[0].length, fs.readdirSync(a.out).length], [1, 3, 1])
+  // The same state as a run that is still going: a later one must stop and leave it alone.
+  assert.throws(() => deliver(early, a.out, TODAY))
+  assert.deepEqual(unpublished(a.out), left)
+  assert.deepEqual(fs.readdirSync(a.out), [left[0][0]])
+  fs.rmSync(path.join(a.out, left[0][0]), { recursive: true })
   assert.equal(deliver(early, a.out, TODAY), "ok")
 
   const b = folders(t)
   const late = b.save(reportOf([5, 4]))
-  kill("after", late, b.out)
+  killedRun("after", late, b.out)
   assert.deepEqual(fs.readdirSync(b.out), ["2026-01"])
   assert.deepEqual(b.made(), a.made())
   for (const f of b.made()) assert.equal(fs.readFileSync(path.join(b.out, f), "utf8"), fs.readFileSync(path.join(a.out, f), "utf8"), f)
   assert.equal(deliver(late, b.out, "2026-02-06"), "already-delivered")
+})
+
+/** Delivers `report` and calls `meanwhile` right before or after the folder is renamed. */
+function deliverWhile(when: "before" | "after", meanwhile: () => void, ...args: Parameters<typeof deliver>) {
+  const rename = fs.renameSync
+  fs.renameSync = (from, to) => {
+    fs.renameSync = rename
+    if (when === "before") meanwhile()
+    rename(from, to)
+    if (when === "after") meanwhile()
+  }
+  try {
+    return deliver(...args)
+  } finally {
+    fs.renameSync = rename
+  }
+}
+
+test("a run that succeeds leaves the files of the next run alone", (t) => {
+  const { out, save } = folders(t)
+  const january = save(reportOf([5, 4]))
+  const december = save(reportOf([6], "2025-12"), "2025-12_2025-12.md")
+  let next: string[][] = []
+  const startNext = () => {
+    // Killed before it publishes, so its files stay as they are in the middle of a run. A day of its own.
+    killedRun("before", december, out)
+    next = unpublished(out)
+  }
+  assert.equal(deliverWhile("after", startNext, january, out, "2026-02-04"), "ok")
+  assert.deepEqual([next.length, next[0].length], [1, 3])
+  assert.deepEqual(unpublished(out), next)
+})
+
+test("a run that fails leaves the files of the run before it alone, and two months never share a day", (t) => {
+  const { out, save, made } = folders(t)
+  const january = save(reportOf([5, 4]))
+  const december = save(reportOf([6], "2025-12"), "2025-12_2025-12.md")
+  const failNext = () => {
+    const current = unpublished(out)
+    assert.deepEqual([current.length, current[0].length], [1, 3])
+    assert.throws(() => deliver(december, out, TODAY))
+    assert.deepEqual(unpublished(out), current)
+  }
+  assert.equal(deliverWhile("before", failNext, january, out, TODAY), "ok")
+  assert.deepEqual(made(), ["2026-01/2026-02-05.jsonl", "2026-01/note.txt"])
+  assert.equal(deliver(december, out, TODAY), "day-taken")
+  assert.equal(deliver(december, out, "2026-02-06"), "ok")
 })
 
 test("the command uses today's date in Taipei and prints only a fixed code", (t) => {

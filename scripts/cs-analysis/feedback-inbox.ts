@@ -10,6 +10,8 @@ import { isAllowedOutput } from "./feedback-report-check"
 const REPORT_FILE = /^(20\d{2}-(?:0[1-9]|1[0-2]))_(20\d{2}-(?:0[1-9]|1[0-2]))\.md$/
 const TOPIC_LINE = /^\| (.+) \| (\d+|少於 3|幾乎全部) \| \S+ \|$/
 
+const TEMP_PREFIX = ".inbox-"
+
 export type Outcome = "ok" | "failed" | "several-months" | "already-delivered" | "day-taken" | "no-numbers"
 
 /** Writes `<month>/<today>.jsonl` and `<month>/note.txt` to `outDir`. `today` is YYYY-MM-DD in Asia/Taipei. */
@@ -44,11 +46,13 @@ export function deliver(reportPath: string, outDir: string, today: string): Outc
   if (fs.realpathSync(outDir) === fs.realpathSync(path.dirname(reportPath))) return "failed"
 
   // One rename publishes both files, so a month is either delivered whole or not at all. The month's folder is the
-  // record that it was delivered. While .inbox.tmp exists no other run gets past mkdir; a killed run leaves it behind.
-  const temp = path.join(outDir, ".inbox.tmp")
+  // record that it was delivered.
   const month = path.join(outDir, from)
-  fs.mkdirSync(temp, { mode: 0o700 })
+  // The name is this run's own, so cleaning up cannot touch another run's files.
+  const temp = fs.mkdtempSync(path.join(outDir, TEMP_PREFIX))
   try {
+    // Looked up only after making our own: of two runs at once, at least one sees the other. A killed run counts too.
+    if (fs.readdirSync(outDir).some((name) => name.startsWith(TEMP_PREFIX) && name !== path.basename(temp))) throw new Error("another run")
     if (fs.existsSync(month)) return "already-delivered"
     // Marketing keeps every month in one folder, so two months cannot share a day.
     if (fs.readdirSync(outDir).some((name) => fs.existsSync(path.join(outDir, name, `${today}.jsonl`)))) return "day-taken"

@@ -3,8 +3,8 @@
  * Writes <month>/<today>.jsonl for marketing and <month>/note.txt, whose text goes with it. Keep one <out dir> for every
  * month, outside the report folder, and NEVER delete, move or rename a month's folder; hand out copies. The folders are
  * the record of what was delivered. One month a day: after "day-taken" run again the next day.
- * A killed run can leave .inbox.tmp, and later runs print "failed" until it is gone. Its month was not delivered: make
- * sure no run is still going, remove .inbox.tmp and run again.
+ * Runs at the same time can all print "failed": run again. A killed run can leave a folder .inbox-<random>, and later runs
+ * print "failed" until it is gone. Its month was not delivered: make sure no run is still going, remove it and run again.
  *
  * Prints one fixed code.
  */
