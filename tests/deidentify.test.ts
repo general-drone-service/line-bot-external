@@ -131,3 +131,179 @@ test("CLI writes clean and map files readable only by the owner", () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+const masksAll = (cases: [string, string][]) => {
+  for (const [input, want] of cases) {
+    const got = maskText(input, [])
+    assert.equal(got, want, input)
+    assert.deepEqual(findResidue(got, []), [], `residue in ${got}`)
+  }
+}
+const keepsAll = (cases: string[]) => {
+  for (const s of cases) assert.equal(maskText(s, []), s)
+}
+
+test("LINE ids are masked, whether typed by the customer or the platform's own user id", () => {
+  masksAll([
+    ["我的LINE ID是 abc_test99 加我", "我的LINE ID是 [帳號] 加我"],
+    ["賴 id: test.demo", "[帳號]"],
+    ["line：testdemo", "[帳號]"],
+    ["加我賴 testdemo", "加我[帳號]"],
+    ["ID testdemo", "[帳號]"],
+    ["ＬＩＮＥ ＩＤ：ｔｅｓｔ９９", "LINE ID：[帳號]"],
+    ["Line搜尋@168demo", "Line搜尋[帳號]"],
+    ["demo_test99", "[帳號]"],
+    ["LINE ID：_synth", "[帳號]"],
+    ["LINE ID：-synth", "[帳號]"],
+    ["LINE ID：0912 345 678", "LINE ID：[電話]"],
+    ["LINE ID：notify", "[帳號]"],
+    ["我的LINE ID 是： synth.demo", "我的[帳號]"],
+    ["請加賴搜尋： synth.demo", "請加[帳號]"],
+    ["加我 @synth_22", "加我 [帳號]"],
+    ["匯款帳號 123-456-7890", "匯款[帳號]"],
+    ["賴\u200b：test\u200bdemo", "[帳號]"],
+    ["U0123456789abcdef0123456789abcdef", "[帳號]"],
+  ])
+  keepsAll(["可以用LINE Pay嗎", "加LINE聯絡", "LINE上說的價格", "外牆300m2", "online詢問", "帳號...再給你"])
+})
+
+test("names are masked without a participant list when the message gives a cue", () => {
+  masksAll([
+    ["我叫王小明，想問價格", "我叫[人名]，想問價格"],
+    ["我是王小明想問價格", "我是[人名]想問價格"],
+    ["我是陳大文先生", "我是[人名]"],
+    ["歐陽小明小姐您好", "[人名]您好"],
+    ["敝姓林", "敝姓[人名]"],
+    ["我姓歐陽", "我姓[人名]"],
+    ["聯絡人：王小明", "聯絡人：[人名]"],
+    ["姓名 Amy Lin", "姓名 [人名]"],
+    ["我叫Amy", "我叫[人名]"],
+    ["我叫做測試元", "我叫做[人名]"],
+    ["姓名是王小明", "姓名是[人名]"],
+    ["王小明 0912345678", "[人名] [電話]"],
+    ["0912345678 王小明", "[電話] [人名]"],
+    ["王小明", "[人名]"],
+    ["你好\n王小明\n想洗外牆", "你好\n[人名]\n想洗外牆"],
+    ["請找王董", "請找[人名]"],
+    ["聯絡窗口是李小美", "聯絡窗口是[人名]"],
+    ["請聯絡張小明 他是總幹事", "請聯絡[人名] 他是總幹事"],
+    ["我先生叫陳小華", "我先生叫[人名]"],
+    ["住戶王小明想問", "住戶[人名]想問"],
+    ["(王小明)", "([人名])"],
+    ["王小明/0911222333", "[人名]/[電話]"],
+    ["我是Amy", "我是[人名]"],
+    ["Hi I'm Amy Lin", "Hi I'm [人名]"],
+    ["負責人王小明", "負責人[人名]"],
+    ["打給我太太林小美", "打給我太太[人名]"],
+    ["Amy Lin 0911222333", "[人名] [電話]"],
+    ["0911.222.333", "[電話]"],
+    ["0911–222–333", "[電話]"],
+    ["0911  222  333", "[電話]"],
+    ["(0911)222333", "[電話]"],
+    ["886911222333", "[電話]"],
+    ["手機零九一一二二二三三三", "手機[電話]"],
+    ["電話０９１２３４５６７８", "電話[電話]"],
+  ])
+  keepsAll(["我是管委會", "我是住戶", "我是高雄的客戶", "我是方便的", "我是主委想了解價格", "我叫不到人來洗", "我是要問價格", "高樓層", "總共多少", "費用是連工帶料嗎", "需要申請路權嗎", "方便嗎", "許多地方", "何時可以來"])
+})
+
+test("addresses without a road name are masked", () => {
+  masksAll([
+    ["測試里5鄰12號", "[地址]"],
+    ["住在測試村十鄰20之1號", "住在[地址]"],
+    ["12巷5號3樓", "[地址]"],
+    ["100號3樓之2", "[地址]"],
+    ["大安區測試里", "[地址]"],
+    ["新北市板橋區", "[地址:新北市]"],
+    ["臺中市北屯區想洗外牆", "[地址:台中市]想洗外牆"],
+    ["測試段123之4地號", "[地址]"],
+    ["台北市測試里5鄰12號", "[地址:台北市]"],
+    ["住測試名人巷", "住[地址]"],
+    ["新北市板橋區測試里12號", "[地址:新北市]"],
+    ["測試里12號", "[地址]"],
+    ["門牌是168號", "[地址]"],
+    ["地址：168號", "[地址]"],
+    ["住址是168號3樓", "[地址]"],
+    ["我住168號", "我住[地址]"],
+    ["測試路12之3巷5號", "[地址]"],
+    ["測試路12-3弄5號", "[地址]"],
+    ["12之3巷5號", "[地址]"],
+    ["測試路 100 號 3 樓", "[地址]"],
+    ["測試路100號12F", "[地址]"],
+  ])
+  keepsAll(["12月5號可以嗎", "5號到7號可以嗎", "地址一樣", "距離5公里", "大樓有12樓", "這里可以洗嗎", "巷子很窄", "在小巷裡", "高雄市可以洗嗎"])
+})
+
+test("site names are masked by their ending or by the words around them", () => {
+  masksAll([
+    ["我們幸福花園想洗外牆", "我們[案場]想洗外牆"],
+    ["幸福社區管委會想詢價", "[案場]想詢價"],
+    ["案名：測試之星", "案名：[案場]"],
+    ["案名：太陽之丘", "案名：[案場]"],
+    ["社區叫測試之星", "社區叫[案場]"],
+    ["測試國小要清洗", "[案場]要清洗"],
+    ["測試集團詢問", "[案場]詢問"],
+    ["測試百貨旁邊", "[案場]旁邊"],
+  ])
+  keepsAll(["住宅社區", "商辦大樓", "我們管委會想詢價", "我們大樓想洗外牆", "我們這棟想洗外牆", "我們覺得價格太高想再考慮", "我們最近想洗外牆", "我們公司廠房屋頂要洗", "我們社區是二十年的老大樓", "商業中心可以洗嗎", "透天別墅", "我們清洗玻璃要多少", "我們玻璃水垢想處理", "我們磁磚剝落想請你們看", "我家外牆壁癌想處理", "大樓是磁磚外牆", "大樓是馬賽克磁磚"])
+})
+
+test("findResidue flags a bare id-like token and an unmasked LINE id", () => {
+  assert.deepEqual(findResidue("我的LINE ID是 testdemo", []), ["account"])
+  assert.deepEqual(findResidue("找 demo_test99", []), ["account"])
+})
+
+test("a participant's full-width name is masked and reported like the half-width one", () => {
+  assert.equal(maskText("歡迎聯絡Ａｍｙ", ["Ａｍｙ"]), "歡迎聯絡[人名]")
+  assert.equal(maskText("歡迎聯絡Amy", ["Ａｍｙ"]), "歡迎聯絡[人名]")
+  assert.deepEqual(findResidue("歡迎聯絡Ａｍｙ", ["Ａｍｙ"]), ["name"])
+})
+
+test("findResidue recognises every address form maskText supports", () => {
+  for (const s of ["168號3樓", "測試里5鄰12號", "門牌是168號", "測試路 100 號", "新北市板橋區"]) assert.deepEqual(findResidue(s, []), ["address"], s)
+})
+
+test("masking stays fast on 5000-character messages built to backtrack", () => {
+  const n = 5000
+  const inputs = ["LINE" + " ".repeat(n) + "。", "LINE ID" + " \t".repeat(n / 2) + "。"]
+  for (const unit of ["一", "1", "a", "王", "測", "里", "0-", "一 ", "LINE ", "我們", "[電話]", "@a", "路", "十", "十 ", "十之", "幺"]) inputs.push(unit.repeat(n / unit.length))
+  for (const s of inputs) {
+    const t = performance.now()
+    maskText(s, ["王小明"])
+    findResidue(s, ["王小明"])
+    const ms = performance.now() - t
+    assert.ok(ms < 1000, `${JSON.stringify(s.slice(0, 8))} took ${Math.round(ms)} ms`)
+  }
+})
+
+test("emails with any RFC 5322 atom character or an international address are masked", () => {
+  assert.equal(maskText("信箱 synthetic%ops@example.invalid 謝謝", []), "信箱 [EMAIL] 謝謝")
+  assert.equal(maskText("信箱 o'synth+a/b@example.invalid", []), "信箱 [EMAIL]")
+  assert.equal(maskText("寄到 合成測試@例子.台灣", []), "寄到 [EMAIL]")
+  assert.deepEqual(findResidue("合成測試@例子.台灣", []), ["email"])
+})
+
+test("a labelled landline without an area code is masked", () => {
+  assert.equal(maskText("電話：2345-6789", []), "[電話]")
+  assert.equal(maskText("市話是234 5678", []), "[電話]")
+  assert.deepEqual(findResidue("電話：2345-6789", []), ["phone"])
+  assert.equal(maskText("電話打了3次", []), "電話打了3次")
+})
+
+test("a lone surname before a title is masked even when it is also a conjunction", () => {
+  assert.equal(maskText("和先生您好", []), "[人名]您好")
+})
+
+test("a whole URL is masked even when it contains an email address", () => {
+  for (const url of [
+    "https://example.invalid/synth@example.invalid/private-slug",
+    "https://example.invalid/p?mail=synth@example.invalid&id=private",
+    "https://synth@example.invalid/private",
+  ]) {
+    assert.equal(maskText(`連結 ${url} 謝謝`, []), "連結 [URL] 謝謝")
+  }
+})
+
+test("住 as a verb complement does not hide what the customer asks about", () => {
+  for (const s of ["會不會擋住逃生通道要先申請嗎", "落葉卡住排水孔要怎麼清", "水垢黏住玻璃要怎麼洗", "鷹架遮住招牌，可以拆嗎"]) assert.equal(maskText(s, []), s)
+})
