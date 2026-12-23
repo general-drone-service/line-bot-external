@@ -28,15 +28,16 @@ function folders(t: TestContext) {
     fs.writeFileSync(path.join(reports, name), text)
     return path.join(reports, name)
   }
-  return { reports, out, save, made: () => (fs.existsSync(out) ? fs.readdirSync(out).sort() : []) }
+  return { reports, out, save, made: () =>
+    fs.existsSync(out) ? (fs.readdirSync(out, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(out, f)).isFile()).sort() : [] }
 }
 
 test("a report becomes one file named by the delivery day, and hidden topics go to the note only", (t) => {
   const { out, save, made } = folders(t)
   assert.equal(deliver(save(reportOf([11, 5, 4, 2, 12])), out, TODAY), "ok")
-  assert.deepEqual(made(), ["2026-01-note.txt", "2026-02-05.jsonl"])
+  assert.deepEqual(made(), ["2026-01/2026-02-05.jsonl", "2026-01/note.txt"])
   assert.equal(
-    fs.readFileSync(path.join(out, "2026-02-05.jsonl"), "utf8"),
+    fs.readFileSync(path.join(out, "2026-01/2026-02-05.jsonl"), "utf8"),
     [
       '{"id":"bot-2026-01-02","period":"2026-01","source_type":"bot","du":"全部","topic":"服務範圍","count":5}',
       '{"id":"bot-2026-01-03","period":"2026-01","source_type":"bot","du":"全部","topic":"施工安全","count":4}',
@@ -45,7 +46,7 @@ test("a report becomes one file named by the delivery day, and hidden topics go 
     ].join("\n")
   )
   assert.equal(
-    fs.readFileSync(path.join(out, "2026-01-note.txt"), "utf8"),
+    fs.readFileSync(path.join(out, "2026-01/note.txt"), "utf8"),
     [
       "2026-02-05.jsonl 是 2026-01 整月的客服 bot 主題統計。檔名是交檔日，不是資料日；資料月份看每列的 period。",
       "這個檔產出後不追加、不修改。",
@@ -63,7 +64,7 @@ test("the note says so when no topic is hidden", (t) => {
   const { out, save } = folders(t)
   // Topic 其他 needs three customers who ask about nothing else.
   assert.equal(deliver(save(reportOf([9, 9, 9, 9, 9, 9, 9, 9])), out, TODAY), "ok")
-  const note = fs.readFileSync(path.join(out, "2026-01-note.txt"), "utf8")
+  const note = fs.readFileSync(path.join(out, "2026-01/note.txt"), "utf8")
   assert.match(note, /^幾乎全部.*：無。$/m)
   assert.match(note, /^少於 3.*：無。$/m)
 })
@@ -78,9 +79,9 @@ test("a month is delivered once, whatever the day, and nothing is overwritten", 
   // Another month on the same day would need the same file name.
   const december = save(reportOf([6], "2025-12"), "2025-12_2025-12.md")
   assert.equal(deliver(december, out, TODAY), "day-taken")
-  assert.deepEqual(made(), ["2026-01-note.txt", "2026-02-05.jsonl"])
+  assert.deepEqual(made(), ["2026-01/2026-02-05.jsonl", "2026-01/note.txt"])
   assert.deepEqual(made().map((f) => fs.readFileSync(path.join(out, f), "utf8")), before)
-  assert.equal(deliver(december, out, "2026-02-06"), "ok", "a refused day leaves no note behind")
+  assert.equal(deliver(december, out, "2026-02-06"), "ok", "a refused day leaves no record behind")
 })
 
 test("reports over several months are refused", (t) => {
@@ -117,47 +118,57 @@ test("anything but a well-formed report of a finished month writes nothing", (t)
   assert.deepEqual(made(), [])
 })
 
-test("a write that fails halfway leaves nothing behind, and the month can be delivered later", (t) => {
+test("a run that fails at any step delivers nothing, and the month can be delivered later", (t) => {
   const { out, save, made } = folders(t)
   const report = save(reportOf([5, 4]))
-  const write = fs.writeFileSync
-  for (const broken of [1, 2]) {
-    let calls = 0
+  const { writeFileSync: write, renameSync: rename } = fs
+  const fail = () => {
+    throw new Error("EIO")
+  }
+  for (const broken of ["note.txt", `${TODAY}.jsonl`, "rename"]) {
     fs.writeFileSync = ((file: string, text: string, options: fs.WriteFileOptions) => {
-      if (++calls < broken) return write(file, text, options)
-      write(file, text.slice(0, text.length / 2), options)
-      throw new Error("ENOSPC")
+      const stop = path.basename(file) === broken
+      write(file, stop ? text.slice(0, text.length / 2) : text, options)
+      if (stop) fail()
     }) as typeof fs.writeFileSync
+    if (broken === "rename") fs.renameSync = fail
     try {
-      assert.throws(() => deliver(report, out, TODAY), /ENOSPC/)
+      assert.throws(() => deliver(report, out, TODAY), /EIO/, broken)
     } finally {
-      fs.writeFileSync = write
+      Object.assign(fs, { writeFileSync: write, renameSync: rename })
     }
-    assert.equal(calls, broken)
-    assert.deepEqual(made(), [], `write ${broken}`)
+    assert.deepEqual(fs.readdirSync(out), [], broken)
   }
   assert.equal(deliver(report, out, TODAY), "ok")
+  assert.equal(made().length, 2)
 })
 
-test("a killed run leaves only whole files and stops every later run", (t) => {
-  const whole = folders(t)
-  assert.equal(deliver(whole.save(reportOf([5, 4])), whole.out, TODAY), "ok")
-  const published = [[], ["2026-01-note.txt"], ["2026-01-note.txt", "2026-02-05.jsonl"]]
-  for (const [links, expected] of published.entries()) {
-    const { out, save, made } = folders(t)
-    const report = save(reportOf([5, 4]))
+test("a killed run has delivered the whole month or nothing", (t) => {
+  const kill = (when: "before" | "after", report: string, out: string) => {
     const code = `
-      const fs = require("node:fs"), link = fs.linkSync, die = () => process.kill(process.pid, "SIGKILL")
-      let left = ${links}
-      fs.linkSync = (from, to) => { if (left === 0) die(); link(from, to); if (--left === 0) die() }
+      const fs = require("node:fs"), rename = fs.renameSync, die = () => process.kill(process.pid, "SIGKILL")
+      fs.renameSync = (from, to) => { ${when === "before" ? "die()" : "rename(from, to); die()"} }
       require("./scripts/cs-analysis/feedback-inbox.ts").deliver(${JSON.stringify(report)}, ${JSON.stringify(out)}, "${TODAY}")`
     const child = spawnSync(process.execPath, ["--import", "tsx", "-e", code], { encoding: "utf8", timeout: 60_000 })
     assert.equal(child.signal, "SIGKILL", child.stderr)
-    assert.deepEqual(made(), [".inbox.tmp", ...expected])
-    for (const f of expected) assert.equal(fs.readFileSync(path.join(out, f), "utf8"), fs.readFileSync(path.join(whole.out, f), "utf8"), f)
-    assert.throws(() => deliver(report, out, "2026-02-06"), { code: "EEXIST" })
-    assert.deepEqual(made(), [".inbox.tmp", ...expected], "the later run changed nothing")
   }
+  const a = folders(t)
+  const early = a.save(reportOf([5, 4]))
+  kill("before", early, a.out)
+  assert.deepEqual(fs.readdirSync(a.out), [".inbox.tmp"])
+  // The same state as a run that is still going: a second one must stop and leave it alone.
+  assert.throws(() => deliver(early, a.out, TODAY), { code: "EEXIST" })
+  assert.deepEqual(fs.readdirSync(a.out), [".inbox.tmp"])
+  fs.rmSync(path.join(a.out, ".inbox.tmp"), { recursive: true })
+  assert.equal(deliver(early, a.out, TODAY), "ok")
+
+  const b = folders(t)
+  const late = b.save(reportOf([5, 4]))
+  kill("after", late, b.out)
+  assert.deepEqual(fs.readdirSync(b.out), ["2026-01"])
+  assert.deepEqual(b.made(), a.made())
+  for (const f of b.made()) assert.equal(fs.readFileSync(path.join(b.out, f), "utf8"), fs.readFileSync(path.join(a.out, f), "utf8"), f)
+  assert.equal(deliver(late, b.out, "2026-02-06"), "already-delivered")
 })
 
 test("the command uses today's date in Taipei and prints only a fixed code", (t) => {
@@ -178,5 +189,5 @@ test("the command uses today's date in Taipei and prints only a fixed code", (t)
   }
   assert.deepEqual(made(), [])
   assert.deepEqual(run(newYear, report, out), [0, "feedback-inbox: ok\n", ""])
-  assert.deepEqual(made(), ["2026-12-note.txt", "2027-01-01.jsonl"])
+  assert.deepEqual(made(), ["2026-12/2027-01-01.jsonl", "2026-12/note.txt"])
 })

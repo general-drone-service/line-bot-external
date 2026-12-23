@@ -12,9 +12,7 @@ const TOPIC_LINE = /^\| (.+) \| (\d+|少於 3|幾乎全部) \| \S+ \|$/
 
 export type Outcome = "ok" | "failed" | "several-months" | "already-delivered" | "day-taken" | "no-numbers"
 
-const exists = (e: unknown) => (e as NodeJS.ErrnoException).code === "EEXIST"
-
-/** Writes `<today>.jsonl` and `<month>-note.txt` to `outDir`. `today` is YYYY-MM-DD in Asia/Taipei. */
+/** Writes `<month>/<today>.jsonl` and `<month>/note.txt` to `outDir`. `today` is YYYY-MM-DD in Asia/Taipei. */
 export function deliver(reportPath: string, outDir: string, today: string): Outcome {
   const [, from, to] = REPORT_FILE.exec(path.basename(reportPath)) ?? []
   if (!from || to >= today.slice(0, 7)) return "failed"
@@ -45,32 +43,20 @@ export function deliver(reportPath: string, outDir: string, today: string): Outc
   // Any other file in the report folder stops the next month's report.
   if (fs.realpathSync(outDir) === fs.realpathSync(path.dirname(reportPath))) return "failed"
 
-  // Both files are written whole in here and then linked in place, so a cut-off file never gets a real name.
-  // It also stops a second run, and any run after a killed one.
+  // One rename publishes both files, so a month is either delivered whole or not at all. The month's folder is the
+  // record that it was delivered. While .inbox.tmp exists no other run gets past mkdir; a killed run leaves it behind.
   const temp = path.join(outDir, ".inbox.tmp")
+  const month = path.join(outDir, from)
   fs.mkdirSync(temp, { mode: 0o700 })
   try {
-    const publish = (name: string) => fs.linkSync(path.join(temp, name), path.join(outDir, name))
-    const noteFile = `${from}-note.txt`
-    const topicFile = `${today}.jsonl`
-    fs.writeFileSync(path.join(temp, noteFile), note, { mode: 0o600 })
-    fs.writeFileSync(path.join(temp, topicFile), rows.join("\n") + "\n", { mode: 0o600 })
-    // The note is named by month, so it is also the record that the month was delivered; it goes first.
-    try {
-      publish(noteFile)
-    } catch (e) {
-      if (exists(e)) return "already-delivered"
-      throw e
-    }
-    try {
-      publish(topicFile)
-    } catch (e) {
-      fs.rmSync(path.join(outDir, noteFile))
-      if (exists(e)) return "day-taken"
-      throw e
-    }
+    if (fs.existsSync(month)) return "already-delivered"
+    // Marketing keeps every month in one folder, so two months cannot share a day.
+    if (fs.readdirSync(outDir).some((name) => fs.existsSync(path.join(outDir, name, `${today}.jsonl`)))) return "day-taken"
+    fs.writeFileSync(path.join(temp, "note.txt"), note, { mode: 0o600 })
+    fs.writeFileSync(path.join(temp, `${today}.jsonl`), rows.join("\n") + "\n", { mode: 0o600 })
+    fs.renameSync(temp, month)
     return "ok"
   } finally {
-    fs.rmSync(temp, { recursive: true })
+    fs.rmSync(temp, { recursive: true, force: true })
   }
 }
