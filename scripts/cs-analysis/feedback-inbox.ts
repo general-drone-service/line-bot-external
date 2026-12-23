@@ -45,21 +45,32 @@ export function deliver(reportPath: string, outDir: string, today: string): Outc
   // Any other file in the report folder stops the next month's report.
   if (fs.realpathSync(outDir) === fs.realpathSync(path.dirname(reportPath))) return "failed"
 
-  // The note is named by month, so it is also the record that the month was delivered; it goes first.
-  const notePath = path.join(outDir, `${from}-note.txt`)
+  // Both files are written whole in here and then linked in place, so a cut-off file never gets a real name.
+  // It also stops a second run, and any run after a killed one.
+  const temp = path.join(outDir, ".inbox.tmp")
+  fs.mkdirSync(temp, { mode: 0o700 })
   try {
-    fs.writeFileSync(notePath, note, { mode: 0o600, flag: "wx" })
-  } catch (e) {
-    if (exists(e)) return "already-delivered"
-    throw e
+    const publish = (name: string) => fs.linkSync(path.join(temp, name), path.join(outDir, name))
+    const noteFile = `${from}-note.txt`
+    const topicFile = `${today}.jsonl`
+    fs.writeFileSync(path.join(temp, noteFile), note, { mode: 0o600 })
+    fs.writeFileSync(path.join(temp, topicFile), rows.join("\n") + "\n", { mode: 0o600 })
+    // The note is named by month, so it is also the record that the month was delivered; it goes first.
+    try {
+      publish(noteFile)
+    } catch (e) {
+      if (exists(e)) return "already-delivered"
+      throw e
+    }
+    try {
+      publish(topicFile)
+    } catch (e) {
+      fs.rmSync(path.join(outDir, noteFile))
+      if (exists(e)) return "day-taken"
+      throw e
+    }
+    return "ok"
+  } finally {
+    fs.rmSync(temp, { recursive: true })
   }
-  try {
-    fs.writeFileSync(path.join(outDir, `${today}.jsonl`), rows.join("\n") + "\n", { mode: 0o600, flag: "wx" })
-  } catch (e) {
-    // Only when nothing was written; after a half-written file the note must stay and block a second try.
-    if (!exists(e)) throw e
-    fs.rmSync(notePath)
-    return "day-taken"
-  }
-  return "ok"
 }

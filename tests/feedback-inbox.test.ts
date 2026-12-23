@@ -95,7 +95,7 @@ test("a report without any number writes nothing", (t) => {
   assert.deepEqual(made(), [])
 })
 
-test("anything but an untouched report of a finished month writes nothing", (t) => {
+test("anything but a well-formed report of a finished month writes nothing", (t) => {
   const { reports, out, save, made } = folders(t)
   const good = reportOf([5, 4])
   const refused: [string, string, string?][] = [
@@ -117,18 +117,66 @@ test("anything but an untouched report of a finished month writes nothing", (t) 
   assert.deepEqual(made(), [])
 })
 
-test("the command uses today's date in Taipei and prints only a fixed code", (t) => {
-  const { reports, out, save } = folders(t)
-  const run = (...args: string[]) => spawnSync(process.execPath, ["--import", "tsx", "scripts/cs-analysis/feedback-inbox-cli.ts", ...args], { encoding: "utf8", timeout: 60_000 })
-  const report = save(reportOf([5]))
-  const taipeiDay = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10)
-  const days = [taipeiDay()]
-  const ok = run(report, out)
-  days.push(taipeiDay())
-  assert.deepEqual([ok.status, ok.stdout, ok.stderr], [0, "feedback-inbox: ok\n", ""])
-  assert.ok(days.some((d) => fs.existsSync(path.join(out, `${d}.jsonl`))))
-  for (const args of [[], [report], [path.join(reports, "SECRET.md"), out]]) {
-    const bad = run(...args)
-    assert.deepEqual([bad.status, bad.stdout, bad.stderr], [1, "feedback-inbox: failed\n", ""])
+test("a write that fails halfway leaves nothing behind, and the month can be delivered later", (t) => {
+  const { out, save, made } = folders(t)
+  const report = save(reportOf([5, 4]))
+  const write = fs.writeFileSync
+  for (const broken of [1, 2]) {
+    let calls = 0
+    fs.writeFileSync = ((file: string, text: string, options: fs.WriteFileOptions) => {
+      if (++calls < broken) return write(file, text, options)
+      write(file, text.slice(0, text.length / 2), options)
+      throw new Error("ENOSPC")
+    }) as typeof fs.writeFileSync
+    try {
+      assert.throws(() => deliver(report, out, TODAY), /ENOSPC/)
+    } finally {
+      fs.writeFileSync = write
+    }
+    assert.equal(calls, broken)
+    assert.deepEqual(made(), [], `write ${broken}`)
   }
+  assert.equal(deliver(report, out, TODAY), "ok")
+})
+
+test("a killed run leaves only whole files and stops every later run", (t) => {
+  const whole = folders(t)
+  assert.equal(deliver(whole.save(reportOf([5, 4])), whole.out, TODAY), "ok")
+  const published = [[], ["2026-01-note.txt"], ["2026-01-note.txt", "2026-02-05.jsonl"]]
+  for (const [links, expected] of published.entries()) {
+    const { out, save, made } = folders(t)
+    const report = save(reportOf([5, 4]))
+    const code = `
+      const fs = require("node:fs"), link = fs.linkSync, die = () => process.kill(process.pid, "SIGKILL")
+      let left = ${links}
+      fs.linkSync = (from, to) => { if (left === 0) die(); link(from, to); if (--left === 0) die() }
+      require("./scripts/cs-analysis/feedback-inbox.ts").deliver(${JSON.stringify(report)}, ${JSON.stringify(out)}, "${TODAY}")`
+    const child = spawnSync(process.execPath, ["--import", "tsx", "-e", code], { encoding: "utf8", timeout: 60_000 })
+    assert.equal(child.signal, "SIGKILL", child.stderr)
+    assert.deepEqual(made(), [".inbox.tmp", ...expected])
+    for (const f of expected) assert.equal(fs.readFileSync(path.join(out, f), "utf8"), fs.readFileSync(path.join(whole.out, f), "utf8"), f)
+    assert.throws(() => deliver(report, out, "2026-02-06"), { code: "EEXIST" })
+    assert.deepEqual(made(), [".inbox.tmp", ...expected], "the later run changed nothing")
+  }
+})
+
+test("the command uses today's date in Taipei and prints only a fixed code", (t) => {
+  const { reports, out, save, made } = folders(t)
+  const run = (now: string, ...args: string[]) => {
+    const clock = `data:text/javascript,Date.now=()=>${Date.parse(now)}`
+    const r = spawnSync(process.execPath, ["--import", "tsx", "--import", clock, "scripts/cs-analysis/feedback-inbox-cli.ts", ...args], { encoding: "utf8", timeout: 60_000 })
+    return [r.status, r.stdout, r.stderr]
+  }
+  const failed = [1, "feedback-inbox: failed\n", ""]
+  const report = save(reportOf([5], "2026-12"), "2026-12_2026-12.md")
+  // Midnight in Taipei is 16:00 UTC.
+  assert.deepEqual(run("2026-12-31T15:59:59Z", report, out), failed, "December is still running")
+  const newYear = "2026-12-31T16:00:00Z"
+  // The last one gets as far as reading the file, whose error names the path.
+  for (const args of [[], [report], [path.join(reports, "SECRET.md"), out], [path.join(reports, "2026-11_2026-11.md"), out]]) {
+    assert.deepEqual(run(newYear, ...args), failed)
+  }
+  assert.deepEqual(made(), [])
+  assert.deepEqual(run(newYear, report, out), [0, "feedback-inbox: ok\n", ""])
+  assert.deepEqual(made(), ["2026-12-note.txt", "2027-01-01.jsonl"])
 })
