@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import crypto from "node:crypto"
+import { readFileSync } from "node:fs"
 import { afterEach, beforeEach, test } from "node:test"
 import { POST as webhook } from "@/app/api/webhook/route"
 import { AIRSPACE_REPLY, asksAirspace, guardFlyableClaim } from "@/lib/airspace/guard"
@@ -173,4 +174,28 @@ test("follow-ups are recognised from the stored conversation; quote answers are 
   for (const t of ["那現在呢", "可以嗎", "那可以嗎", "那中和那邊呢", "OK 嗎", "要不要申請", "are you sure?", "所以可以"]) assert.ok(asksAirspace(t, after), t)
   for (const t of ["15 層 3 棟", "好", "謝謝", "信義路五段 7 號", "住宅社區", "那報價呢", "精洗可以嗎", "我要找真人"]) assert.ok(!asksAirspace(t, after), t)
   assert.equal(guardFlyableClaim("可以喔", after), AIRSPACE_REPLY)
+})
+
+const [mapSource, wordSource] = readFileSync(new URL("../src/lib/airspace/guard.ts", import.meta.url), "utf8").split("const toTraditional")
+const simplifiedOf = new Map([...mapSource.matchAll(/(\p{Script=Han}): "(\p{Script=Han})"/gu)].reverse().map(([, simplified, traditional]) => [traditional, simplified]))
+
+test("every traditional character in the guard's word lists has a simplified form in the map", () => {
+  // GB2312 is the simplified character set, so a character outside it is a traditional form
+  const gb2312 = new Set<string>()
+  for (let row = 0xb0; row <= 0xf7; row++) for (let cell = 0xa1; cell <= 0xfe; cell++) gb2312.add(new TextDecoder("gbk").decode(Uint8Array.of(row, cell)))
+  const used = [...new Set(wordSource.match(/\p{Script=Han}/gu))]
+  assert.ok(used.length > 200, "word lists not found in guard.ts")
+  // GB2312 also holds these two, although simplified text writes 应征 and 回复
+  const traditional = used.filter((c) => !gb2312.has(c) || "徵覆".includes(c))
+  assert.deepEqual(traditional.filter((c) => !simplifiedOf.has(c)), [])
+})
+
+test("simplified text gets the same decision as traditional text", () => {
+  for (const t of ["这边无人机获准了吗？", "这个地点无人机获准了吗", "这里可以用无人机吗"]) assert.ok(asksAirspace(t, []), t)
+  for (const t of ["无人机已获准进场。", "无人机已获准进场", "已获准", "飞行已获准", "无人机可以进场", "这需要由专人确认，我们会再回复您。"]) assert.equal(guardFlyableClaim(t, []), AIRSPACE_REPLY, t)
+  const simplify = (text: string) => text.replace(/./gu, (c) => simplifiedOf.get(c) ?? c)
+  for (const t of [...AIRSPACE, ...MIXED.map((m) => m.text)].map(simplify)) assert.ok(asksAirspace(t, []), t)
+  for (const t of GENERAL.map(simplify)) assert.ok(!asksAirspace(t, []), t)
+  for (const t of CONCLUSIONS.map(simplify)) assert.equal(guardFlyableClaim(t, []), AIRSPACE_REPLY, t)
+  for (const t of ORDINARY_REPLIES.map(simplify)) assert.equal(guardFlyableClaim(t, []), t)
 })
