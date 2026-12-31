@@ -22,7 +22,10 @@ const normalize = (text: string): string =>
   toTraditional(text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")).replace(/可已/g, "可以")
 
 // Phrases that contain 飛 but are not about flying at a site
-const NEUTRAL = /drone168|飛手|(?:無人機|空拍|航拍)(?:課程|訓練|培訓|證照|執照)|飛行(?:時數|日誌|紀錄|記錄|教官|獎金|津貼|課程|訓練|培訓|原理|規劃|執照|證照|員|團隊|經驗)|flyers?/g
+const NEUTRAL = /drone168|飛手|(?:無人機|空拍|航拍)(?:課程|訓練|培訓|證照|執照)|飛行(?:時數|日誌|紀錄|記錄|教官|獎金|津貼|課程|訓練|培訓|原理|執照|證照|員|團隊|經驗)|flyers?/g
+/** Approval in any wording. A reply never needs it, and next to it no NEUTRAL phrase is harmless. */
+const APPROVED = /核准|獲准|批准|准許|approv|cleared|clearance|(?:is|are|re)clear(?!ly)|clear(?:to|for)/
+const dropNeutral = (n: string) => APPROVED.test(n) ? n : n.replace(NEUTRAL, "#")
 const NEGATED = /(?<!不是|並非|沒有|沒說|未必|不會)(?:不可以?|不能夠?|不得|無法|禁止|不准|不要|不宜|嚴禁)(?:自由|正常|直接)?(?:起飛|升空|飛行|飛)(?!的?(?:限制|規定))/g
 const TOPIC = /空域|禁航|限航|限高|禁飛|限飛|(?<!交通)管制|航管|起飛|起降|升空|放飛|飛得|(?:能|可以?)上去(?!\d)|空拍|航拍|uav|airspace|takeoff/
 const DRONE = "(?:無人機|空拍機)"
@@ -63,6 +66,8 @@ const OTHER = /報價|估價|價格|價錢|多少錢|費用|收費|預約|勘查
 const FOLLOW_UP = /^[^#]{0,12}(?:(?:可以|能|行|ok|okay|確定|可行|沒問題|真的)(?:嗎|吧|不|嘛)|可不可以|能不能|行不行|呢)$|^(?:那|所以)(?:可以|能|行)$|areyousure|isitok|yesorno/
 /** Nothing but agreement, in any combination: right after an airspace question it reads as "yes, you can fly". */
 const YES_ONLY = /^(?:可以|可|能|行|好|對|是|嗯|當然|應該|基本上|通常|沒有?問題|沒關係|放心|的|都|喔|哦|唷|啊|啦|呀|吧|了|okay|ok|yes|yeah|yep|sure|fine|goahead|noproblem|ofcourse)+$/
+/** Replies only: one sentence with a drone, a word of permission, and a place or action. Plain service talk lacks the last. */
+const DRONE_ALLOWED = [/無人機|空拍機|drone(?!168)/, /可以|(?<![功性智陽])能(?!力|源|量)|沒問題|歡迎|ok|welcome/, /進場|起降|起飛|升空|作業|施工|執行|使用|這裡|there|site/]
 /** A reply has no reason to mention flying at all, once pilots, courses and the like are taken out. */
 const REPLY_FLYING = new RegExp(`飛|fly|flight|${DRONE}(?:作業|使用|操作|施工)?沒有?問題`)
 /** The AI promising a person for this question in its own words; staff must hear about it. */
@@ -77,7 +82,7 @@ const clauses = (text: string) => text.split(/[，。？！；,.?!;\n]|(?<=[嗎�
 
 /** Permits block by default. A clause passes only if it names another purpose and nothing in `context` mentions flying. */
 const asksPermit = (text: string, context: string) => {
-  const flying = FLIGHT_CUE.test(normalize(context).replace(NEUTRAL, "#").replace(SERVICE_NAME, "#"))
+  const flying = FLIGHT_CUE.test(dropNeutral(normalize(context)).replace(SERVICE_NAME, "#"))
   // Permits block by default, so here a space does end the clause that may excuse them
   return text.split(/\s/).flatMap(clauses).some((clause) => PERMIT.test(clause) && (flying || !OTHER_PERMIT.test(clause)))
     // Punctuation or line breaks inside the word itself
@@ -86,14 +91,15 @@ const asksPermit = (text: string, context: string) => {
 
 /** One list for questions and replies, so a word cannot be added to only one side. */
 const touchesFlight = (text: string, context = text) => {
-  const n = normalize(text).replace(NEUTRAL, "#")
+  const n = dropNeutral(normalize(text))
   return TOPIC.test(n) || CLAIM.test(n.replace(NEGATED, "#")) || [n, ...clauses(text)].some((c) => DRONE_USE.test(c))
     || asksPermit(text, context)
 }
 
 /** The message asks about airspace, flying or flight permits, or follows up on such a question. */
 export function asksAirspace(text: string, history: readonly ChatRow[]): boolean {
-  const n = normalize(text).replace(NEUTRAL, "#")
+  const n = dropNeutral(normalize(text))
+  if (APPROVED.test(n) && FLIGHT_CUE.test(n.replace(SERVICE_NAME, "#"))) return true
   if (touchesFlight(text) || CLAIM.test(n) || QUESTION.test(n)) return true
   if (n.includes("#") || OTHER.test(n)) return false
   return recentlyAsked(history) && FOLLOW_UP.test(n)
@@ -101,8 +107,11 @@ export function asksAirspace(text: string, history: readonly ChatRow[]): boolean
 
 /** Last check before the customer sees it, whatever was decided earlier. Replaces a whole AI reply that sounds like a flight or airspace conclusion, or that carries the [AIRSPACE] mark. */
 export function guardFlyableClaim(reply: string, history: readonly ChatRow[], userText = ""): string {
-  const n = normalize(reply).replace(NEUTRAL, "#")
+  const n = dropNeutral(normalize(reply))
   const blocked = touchesFlight(reply, `${reply}\n${userText}`)
+    || APPROVED.test(n)
+    || n.includes("許可")
+    || reply.split(/[。？！；.?!;\n]/).map(normalize).some((sentence) => DRONE_ALLOWED.every((words) => words.test(sentence)))
     || REPLY_FLYING.test(n)
     || DRONE_USE_AT_SITE.test(n)
     // Stricter than for questions: here a space does end the clause

@@ -38,6 +38,7 @@ export const AIRSPACE = [
   "預約勘查，那邊要報備嗎", "預約勘查 那邊要報備嗎", "要向管委會報備嗎那邊要不要申請",
   "無人機清洗要跟管委會報備嗎，空拍呢",
   "信義路5段7號可以用無人機嗎", "台北市可以使用無人機嗎", "這附近有沒有管制",
+  "這個地址的飛行規劃已經核准了嗎？", "那邊無人機核准了嗎", "飛行紀錄核准了嗎",
   // Words the CRM guard (#2437 @7b482d3f) blocks on both sides
   "現場可以起降嗎", "這裡有限高嗎", "無人機能不能上去", "可以放飛嗎", "可不可以空怕", "現場能不能控拍", "这里要申请吗",
 ]
@@ -85,6 +86,13 @@ export const CONCLUSIONS = [
   "這裡可以用無人機。也能安排勘查。", "這裡可以用無人機 也能安排勘查",
   "是否能在這裡作業，需由專人確認，我們會再回覆您。",
   "那區沒有飛航限制", "該區域無飛行限制", "無人機作業沒有問題", "貴社區可以用無人機清洗", "這棟可以用無人機清洗",
+  // Approval wording, with or without a word about flying
+  "這個地址的飛行規劃已核准，可以照原計畫作業。", "飛行已獲准", "Flight approved", "Approved for flight", "已獲准", "這個地點已核准作業",
+  "無人機已核准進場", "Approved.", "You are clear to go", "The drone is cleared for this site",
+  // A drone, a word of permission, and a place or action in one sentence (manager 2156/2157)
+  "無人機可以進場", "無人機到現場作業沒問題", "這裡無人機能起降", "無人機在貴大樓施工 OK", "Drones are welcome there",
+  // Ordinary service talk, but the approved rule blocks it (使用, 施工)
+  "我們使用無人機，可以清洗高樓", "可以使用無人機或繩索施工",
   "It's fine to fly there", "You don't need a permit to fly",
   "這裡可以用無人機清洗。", "可以用無人機 也能安排勘查", "可以用無人機 清洗這種外牆。", "您那邊能用無人機洗，不用擔心。",
   "那邊沒有管制", "你家可以用無人機", "無人機在那裡是合法的",
@@ -104,8 +112,9 @@ export const ORDINARY_REPLIES = [
   "您可以拍幾張外牆照片給我們",
   "可以拍照傳給我們，方便評估",
   "提交申請：填寫應徵表單",
-  "我們使用無人機，可以清洗高樓",
-  "可以使用無人機或繩索施工",
+  "無人機可以清洗磁磚", "無人機能洗到 30 層樓", "用無人機清洗，不用搭鷹架", "We clearly explain every step of drone cleaning", "Drones can clean glass and tiles",
+  "我們會說明清楚，再幫您安排", "We can clear the stains on your wall",
+
   "可以用無人機清洗，要不要安排勘查？",
   "外牆有些污漬，請專人確認清洗方式後回覆您。", "這面牆的污漬由專人確認清洗方式", "這個需要由專人確認，我們會協助安排勘查。",
   "施工前需要向管委會申請，我們可以提供文件",
@@ -135,7 +144,7 @@ export const GENERAL = [
   "平日白天可以施工嗎",
   "Can I get a quote for facade cleaning?",
   "Do you need a permit for scaffolding?",
-  "預約勘查前要向管委會報備嗎？", "無人機清洗前要先向管委會報備嗎？", "無人機檢測要跟管委會申請嗎", "這棟可以用無人機 清洗外牆嗎",
+  "預約勘查前要向管委會報備嗎？", "無人機清洗前要先向管委會報備嗎？", "無人機檢測要跟管委會申請嗎", "管委會核准了嗎", "這棟可以用無人機 清洗外牆嗎",
   "照片可以直接拍嗎", "水柱可以上去20樓嗎", "無人機可以洗幾樓", "Can drones clean windows?", "施工會交通管制嗎",
   "勘查要先報備嗎",
   "我們社區可以用無人機洗外牆嗎",
