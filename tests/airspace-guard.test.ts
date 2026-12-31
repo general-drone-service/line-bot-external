@@ -116,7 +116,7 @@ for (const { text, details } of MIXED) {
     const seen = JSON.stringify(to(ANTHROPIC)[0].messages)
     for (const detail of details) assert.ok(seen.includes(detail), detail)
     assert.ok(seen.includes("清洗方式選淨洗"))
-    assert.doesNotMatch(seen, /飛|要不要申請|禁航區|空拍/)
+    assert.doesNotMatch(seen, /飛(?!翔路)|飞|要不要申請|禁航區|空拍|用無人機/)
   })
 }
 
@@ -159,7 +159,7 @@ test("an AI conclusion about a photo never reaches the customer", async () => {
   assert.equal(to(ALERT).length, 1)
 })
 
-for (const text of ["[AIRSPACE]", "這需要由專人確認，我們會再回覆您。[QUICK_REPLY:我想報價]"]) {
+for (const text of ["[AIRSPACE]", "是否能在這裡作業，需由專人確認，我們會再回覆您。", "地點的部分會請專人回覆您喔", "這需要由專人確認，我們會再回覆您。[QUICK_REPLY:我想報價]"]) {
   test(`a question the AI spots in a photo gets the fixed reply and an alert: ${text}`, async () => {
     aiText = text
     await send({ type: "image", id: "img1" })
@@ -172,6 +172,7 @@ test("a permit answer about something else passes only when nobody mentioned fly
   const answer = "管委會那邊需要先申請。"
   assert.equal(guardFlyableClaim(answer, [], "搭鷹架要注意什麼"), answer)
   assert.equal(guardFlyableClaim(answer, [], "用無人機要注意什麼"), AIRSPACE_REPLY)
+  assert.equal(guardFlyableClaim("需要先向管委會報備。", [], "無人機清洗前要先向管委會報備嗎？"), "需要先向管委會報備。")
 })
 
 test("ordinary AI replies pass unchanged", () => {

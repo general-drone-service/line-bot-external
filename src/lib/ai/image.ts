@@ -6,7 +6,7 @@ import { loadHistory, saveMessage } from "./history"
 import { describeError } from "@/lib/errors"
 import type { ChatTurn } from "./history"
 import { alertAirspaceQuestion } from "@/lib/airspace/alert"
-import { AIRSPACE_REPLY, guardFlyableClaim, withoutAirspaceTurns } from "@/lib/airspace/guard"
+import { AIRSPACE_REPLY, guardFlyableClaim, promisesPerson, withoutAirspaceTurns } from "@/lib/airspace/guard"
 
 const IMAGE_PROMPT = `你是 GDS 低空作業的客服。客戶傳了一張照片。
 
@@ -58,7 +58,8 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
         textParts.push(block.text)
       }
     }
-    rawText = guardFlyableClaim(textParts.join(""), history)
+    const text = textParts.join("")
+    rawText = promisesPerson(text) ? AIRSPACE_REPLY : guardFlyableClaim(text, history)
   } catch (err) {
     console.error("Image analysis error:", describeError(err))
     rawText = "抱歉，圖片分析暫時無法使用。您可以直接描述建築狀況，我來幫您評估！"
