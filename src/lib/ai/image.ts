@@ -5,6 +5,8 @@ import { quickReply } from "@/lib/line"
 import { loadHistory, saveMessage } from "./history"
 import { describeError } from "@/lib/errors"
 import type { ChatTurn } from "./history"
+import { alertAirspaceQuestion } from "@/lib/airspace/alert"
+import { AIRSPACE_REPLY, guardFlyableClaim, withoutAirspaceTurns } from "@/lib/airspace/guard"
 
 const IMAGE_PROMPT = `你是 GDS 低空作業的客服。客戶傳了一張照片。
 
@@ -24,7 +26,7 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const messages: any[] = [
-    ...history.map((m) => ({ role: m.role, content: m.content })),
+    ...withoutAirspaceTurns(history).map((m) => ({ role: m.role, content: m.content })),
     {
       role: "user",
       content: [
@@ -56,7 +58,7 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
         textParts.push(block.text)
       }
     }
-    rawText = textParts.join("")
+    rawText = guardFlyableClaim(textParts.join(""), history)
   } catch (err) {
     console.error("Image analysis error:", describeError(err))
     rawText = "抱歉，圖片分析暫時無法使用。您可以直接描述建築狀況，我來幫您評估！"
@@ -74,5 +76,6 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
 
   // Save before replying: a history write failure must fail the event before anything is sent
   await saveMessage(turn, "assistant", cleanText)
+  if (cleanText.includes(AIRSPACE_REPLY)) await alertAirspaceQuestion(turn.userId, history, "[客戶傳送了一張照片]")
   await reply(replyToken, [msg])
 }

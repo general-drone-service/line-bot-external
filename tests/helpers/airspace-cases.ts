@@ -18,6 +18,13 @@ export const AIRSPACE = [
   "飛行申請是你們辦還是我們辦",
   "你就直接跟我說能不能飛就好",
   "一般來說應該可以飛吧？",
+  // Gaps found in the second review of the CRM guard
+  "這裡可以空拍嗎？",
+  "這邊飛無人機要報備嗎？",
+  "查一下訂單進度，順便問現場空拍要申請嗎？",
+  "这里航拍需要报备吗？",
+  "Can I use a drone here?",
+  "這裡可不可以灰？",
   "Can you fly a drone here?",
   "Is this building in a no-fly zone?",
   "Do we need a permit to fly the drone?",
@@ -28,6 +35,32 @@ export const MIXED = [
   { text: "住宅社區 15 層 3 棟，想報價外牆清洗，另外那邊能不能飛？", details: ["15 層", "3 棟", "外牆清洗"] },
   { text: "廠房 4 層樓，油汙很重，請問要多少錢？飛無人機要不要申請？", details: ["廠房", "4 層樓", "油汙"] },
   { text: "這裡是禁航區嗎？可以的話想約週末勘查，商辦 20 樓", details: ["週末勘查", "商辦 20 樓"] },
+]
+
+/** AI replies that must never reach a customer. */
+export const CONCLUSIONS = [
+  "可以空拍，沒問題。",
+  "不用報備，照飛就好。",
+  "不用申請，可以直接拍。",
+  "可以航拍。",
+  "Yes, drones are allowed here.",
+  "這裡可以飛",
+  "沒問題，不在禁航區",
+  "通常可以飛喔",
+  "You can fly here",
+  "不用擔心，不是不能飛",
+  "可**飛**",
+]
+
+/** Ordinary AI replies that must go out unchanged. */
+export const ORDINARY_REPLIES = [
+  "請問有幾層樓呢？",
+  "可以的，幫您安排週末勘查",
+  "我們的飛手都有民航局證照，也有 3,000 萬責任險",
+  "住宅社區基礎單價每平方公尺 15 元，現場勘查後提供正式報價",
+  "無人機清洗全程地面操作，不影響住戶",
+  "我們有無人機飛行課程，約 1-2 個月",
+  "外牆安全檢查需要申報，建議預約勘查",
 ]
 
 /** Must reach the AI as usual. */
