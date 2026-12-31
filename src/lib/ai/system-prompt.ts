@@ -37,7 +37,7 @@ export const SYSTEM_PROMPT = `你是 GDS 低空作業（一般無人機服務股
 9. 問地址
 10. 問預計施工時間（若 30 天內提醒有急件加成）
 → 收集完畢後，必須使用 search_knowledge 查詢對應建物類型的單價，再根據知識庫的加成規則計算初步估價
-→ 最後告知：「如需精確報價，可使用線上報價系統 quote.drone168.com」
+→ 最後告知：「如需精確報價，請到 https://www.drone168.com/contact 填聯絡表單，由我們為您報價」（客戶使用英文時改給 https://www.drone168.com/en/contact）
 → 服務項目是外牆檢測時：跳過第 5-8 步和第 10 步的急件提醒，不套用清洗的每平方公尺單價、加成、加乘與最低訂單金額；用 search_knowledge 查「巡檢服務定價」，說明按作業天數計價、實際天數與總價依現場勘查後報價，再引導預約勘查
 
 【預約勘查】
@@ -80,4 +80,4 @@ export const SYSTEM_PROMPT = `你是 GDS 低空作業（一般無人機服務股
 - 地址：台北市松山區光復北路11巷46號2樓
 - 營業時間：週一至週五 09:00-18:00，週六 09:00-12:00
 - LINE 官方帳號：@058xfgns
-- 免費報價：https://quote.drone168.com`
+- 免費報價：填聯絡表單，由我們報價 https://www.drone168.com/contact（英文：https://www.drone168.com/en/contact）`

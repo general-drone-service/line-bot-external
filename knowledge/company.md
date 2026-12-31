@@ -9,7 +9,7 @@
 - 地址：台北市松山區光復北路11巷46號2樓（郵遞區號 105）
 - LINE 官方帳號：@058xfgns
 - 網站：https://drone168.com
-- 免費報價：https://quote.drone168.com
+- 免費報價：填聯絡表單，由我們報價 https://www.drone168.com/contact（英文：https://www.drone168.com/en/contact）
 
 ## 營業時間
 
