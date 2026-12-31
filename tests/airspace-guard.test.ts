@@ -109,16 +109,32 @@ for (const text of GENERAL) {
 }
 
 for (const { text, details } of MIXED) {
-  test(`the next AI turn can read the quote details: ${text}`, async () => {
+  test(`the next AI turn reads the customer's own words, already answered: ${text}`, async () => {
     await say(text)
     await say("清洗方式選淨洗")
     assert.equal(to(ANTHROPIC).length, 1)
-    const seen = JSON.stringify(to(ANTHROPIC)[0].messages)
-    for (const detail of details) assert.ok(seen.includes(detail), detail)
-    assert.ok(seen.includes("清洗方式選淨洗"))
-    assert.doesNotMatch(seen, /飛(?!翔路)|飞|要不要申請|禁航區|空拍|用無人機/)
+    const { messages } = to(ANTHROPIC)[0]
+    assert.deepEqual(messages, [
+      { role: "user", content: text }, { role: "assistant", content: AIRSPACE_REPLY }, { role: "user", content: "清洗方式選淨洗" },
+    ])
+    for (const detail of details) assert.ok(messages[0].content.includes(detail), detail)
   })
 }
+
+test("a question with nothing but flying in it is left out of the AI history", async () => {
+  await say("這裡能不能飛？")
+  await say("清洗方式選淨洗")
+  assert.deepEqual(to(ANTHROPIC)[0].messages, [{ role: "user", content: "清洗方式選淨洗" }])
+})
+
+test("an ordinary photo reply that mentions staff does not use up the airspace alert", async () => {
+  aiText = "外牆有些污漬，請專人確認清洗方式後回覆您。"
+  await send({ type: "image", id: "img1" })
+  assert.deepEqual(replies(), [aiText])
+  assert.equal(to(ALERT).length, 0)
+  await say("這裡能不能飛？")
+  assert.equal(to(ALERT).length, 1)
+})
 
 test("one delivered alert per customer in 2 hours; other customers still alert", async () => {
   await say("這裡能不能飛？")
@@ -159,7 +175,7 @@ test("an AI conclusion about a photo never reaches the customer", async () => {
   assert.equal(to(ALERT).length, 1)
 })
 
-for (const text of ["[AIRSPACE]", "是否能在這裡作業，需由專人確認，我們會再回覆您。", "地點的部分會請專人回覆您喔", "這需要由專人確認，我們會再回覆您。[QUICK_REPLY:我想報價]"]) {
+for (const text of ["不用申請就能作業喔", "[AIRSPACE]", "是否能在這裡作業，需由專人確認，我們會再回覆您。", "這需要由專人確認，我們會再回覆您。[QUICK_REPLY:我想報價]"]) {
   test(`a question the AI spots in a photo gets the fixed reply and an alert: ${text}`, async () => {
     aiText = text
     await send({ type: "image", id: "img1" })

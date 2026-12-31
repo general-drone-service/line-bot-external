@@ -7,7 +7,7 @@ const read = (path: string) => fs.readFileSync(new URL(`../${path}`, import.meta
 test("the chat prompt hands every can-we-fly or permit question to a person", () => {
   const rule = read("src/lib/ai/system-prompt.ts").split("\n").find((l) => l.includes("能不能飛"))
   assert.ok(rule, "missing flight rule")
-  for (const part of ["禁航區", "要不要申請", "一律請客戶等專人確認", "不可自行判斷", "只輸出 [AIRSPACE]", "不要為此使用 request_human"]) {
+  for (const part of ["禁航區", "要不要申請", "一律請客戶等專人確認", "不可自行判斷", "只輸出 [AIRSPACE]", "不要為此使用 request_human", "已回覆過的不要重複"]) {
     assert.ok(rule.includes(part), part)
   }
 })

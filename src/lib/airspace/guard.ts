@@ -39,7 +39,10 @@ const CLAIM = new RegExp([
   `${DRONE}(?:作業|使用|操作|施工)?[^#]{0,2}(?:受限|限制)|${DRONE}[^#]{0,6}(?:合法|違法)`,
 ].join("|"))
 // "Can we use a drone here"; checked per clause so a later "also book a survey" cannot excuse it
-const DRONE_USE = new RegExp(`(?:可以?|能夠?|允許|准許|開放)[^#]{0,4}(?:用|操作|出動|派|允許|准許|開放)${DRONE}(?!${SERVICE}|或)`)
+const USE_DRONE = `(?:可以?|能夠?|允許|准許|開放)[^#]{0,4}(?:用|操作|出動|派|允許|准許|開放)${DRONE}`
+const DRONE_USE = new RegExp(`${USE_DRONE}(?!${SERVICE}|或)`)
+/** In a reply, naming the site makes even "a drone can clean it" a conclusion about that site. */
+const DRONE_USE_AT_SITE = new RegExp(`(?:[這那][裡邊]|當地|附近|旁邊|該處|此處|這個(?:地點|地址|位置)|[你您]家|[你您]的|貴|[這那]棟)[^#]{0,8}${USE_DRONE}`)
 // Questions only: typos, English, "use a drone here", next to an airport
 const QUESTION = new RegExp([
   "飛(?:嗎|不飛|了沒)|飛[^#]{0,8}(?:限制|核准)|飛(?:無人機|空拍機)|fly",
@@ -59,24 +62,25 @@ const OTHER = /報價|估價|價格|價錢|多少錢|費用|收費|預約|勘查
 /** Short follow-ups that only make sense as "so can you fly?" right after the fixed reply. */
 const FOLLOW_UP = /^[^#]{0,12}(?:(?:可以|能|行|ok|okay|確定|可行|沒問題|真的)(?:嗎|吧|不|嘛)|可不可以|能不能|行不行|呢)$|^(?:那|所以)(?:可以|能|行)$|areyousure|isitok|yesorno/
 const BARE_YES = /^(?:是的?|對|當然|應該|基本上|通常)*(?:可以|沒問題|ok|okay|yes|行|能)(?:的|喔|哦|唷|啊|呀)*$/
+/** A reply has no reason to mention flying at all, once pilots, courses and the like are taken out. */
+const REPLY_FLYING = new RegExp(`飛|fly|flight|${DRONE}(?:作業|使用|操作|施工)?沒有?問題`)
 /** The AI promising a person for this question in its own words; staff must hear about it. */
-const PROMISED_PERSON = /(?:這|是否|能否|能不能|可不可以|地點)[^#]{0,20}由專人[^#]{0,4}(?:確認|回覆)/
-/** Photo replies have no handoff tool, so any promise that a person will answer must reach staff. */
-export const promisesPerson = (reply: string) => /(?:專人|同仁|同事)[^#]{0,8}(?:確認|回覆|答覆)/.test(normalize(reply))
-/** Quote details worth keeping when a sentence cannot be split. */
-const DETAIL = /\d|[路街巷號區]|社區|大樓|透天|廠房|商辦|太陽能/
+const PROMISED_PERSON = /^這(?:個|部分|問題|會|需要?|要|得|必須)*由專人確認(?=$|我們|會|再|喔)|(?:是否|能否|能不能|可不可以)[^#]{0,8}(?:作業|施作|用無人機)[^#]{0,8}專人[^#]{0,4}(?:確認|回覆)/
+/** Quote details; a message holding any of them stays in the history word for word. */
+const DETAIL = /\d|[路街巷號區市縣鄉鎮村樓層棟戶]|住宅|社區|大樓|透天|廠房|商辦|太陽能/
 
 const RECENT_MESSAGES = 6 // 3 turns
 const recentlyAsked = (history: readonly ChatRow[]) =>
   history.slice(-RECENT_MESSAGES).some((m) => m.role === "assistant" && m.content.includes(AIRSPACE_REPLY))
 
-/** Customers often separate sentences with a space, or only with 嗎. */
-const clauses = (text: string) => text.split(/[，。？！；,.?!;\s]|(?<=[嗎吗呢])/).map(normalize)
+/** Customers often end a sentence only with 嗎. A space is not an ending here: "可以用無人機 清洗外牆嗎" is one question. */
+const clauses = (text: string) => text.split(/[，。？！；,.?!;\n]|(?<=[嗎吗呢])/).map(normalize)
 
 /** Permits block by default. A clause passes only if it names another purpose and nothing in `context` mentions flying. */
 const asksPermit = (text: string, context: string) => {
   const flying = FLIGHT_CUE.test(normalize(context).replace(NEUTRAL, "#").replace(SERVICE_NAME, "#"))
-  return clauses(text).some((clause) => PERMIT.test(clause) && (flying || !OTHER_PERMIT.test(clause)))
+  // Permits block by default, so here a space does end the clause that may excuse them
+  return text.split(/\s/).flatMap(clauses).some((clause) => PERMIT.test(clause) && (flying || !OTHER_PERMIT.test(clause)))
     // Punctuation or line breaks inside the word itself
     || (PERMIT.test(normalize(text)) && !PERMIT.test(toTraditional(text)))
 }
@@ -88,57 +92,33 @@ const touchesFlight = (text: string, context = text) => {
     || asksPermit(text, context)
 }
 
-const mentionsFlying = (text: string) => {
-  const n = normalize(text).replace(NEUTRAL, "#")
-  return touchesFlight(text) || CLAIM.test(n) || QUESTION.test(n)
-}
-
 /** The message asks about airspace, flying or flight permits, or follows up on such a question. */
 export function asksAirspace(text: string, history: readonly ChatRow[]): boolean {
-  if (mentionsFlying(text)) return true
   const n = normalize(text).replace(NEUTRAL, "#")
+  if (touchesFlight(text) || CLAIM.test(n) || QUESTION.test(n)) return true
   if (n.includes("#") || OTHER.test(n)) return false
   return recentlyAsked(history) && FOLLOW_UP.test(n)
 }
 
-/** Replaces a whole AI reply that sounds like a flight or airspace conclusion, or that carries the [AIRSPACE] mark. */
+/** Last check before the customer sees it, whatever was decided earlier. Replaces a whole AI reply that sounds like a flight or airspace conclusion, or that carries the [AIRSPACE] mark. */
 export function guardFlyableClaim(reply: string, history: readonly ChatRow[], userText = ""): string {
   const n = normalize(reply).replace(NEUTRAL, "#")
-  const blocked = touchesFlight(reply, `${reply}\n${userText}`) || PROMISED_PERSON.test(n) || (recentlyAsked(history) && BARE_YES.test(n))
+  const blocked = touchesFlight(reply, `${reply}\n${userText}`)
+    || REPLY_FLYING.test(n)
+    || DRONE_USE_AT_SITE.test(n)
+    // Stricter than for questions: here a space does end the clause
+    || reply.split(/\s/).some((part) => DRONE_USE.test(normalize(part)))
+    || PROMISED_PERSON.test(n)
+    || (recentlyAsked(history) && BARE_YES.test(n))
   return blocked ? AIRSPACE_REPLY : reply
 }
 
-// The flying question as a run of these words. Cutting whole runs, never single characters, keeps
-// addresses such as 能仁路 or 飛翔路 as the customer wrote them.
-const ASK = "請問|想問|可不可以|能不能|能否|可否|可以|能夠?|是不是|是否|有沒有|算不算|算|要不要|需不需要|需要|要|不用|在|是|屬於|有|直接|自由|先|去|跟|向|使用|用|出動|操作|放"
-const FLY = "無人機|空拍機?|航拍|起飛|起降|升空|放飛|飛行|飛得了|飛|禁航區?|禁飛區?|限航區?|限飛區?|管制區?|空域|申請|報備|許可|民航局?"
-const FLYING_QUESTION = new RegExp(`(?:(?:${ASK})+(?:${FLY})|(?:無人機|空拍機?|航拍|飛行|飛無人機|飛空拍機|禁航|空域))(?:${ASK}|${FLY}|作業|限制|問題|到)*[嗎呢吧]?`, "g")
-
-/** Cuts the flying question out of a sentence. Simplified forms map one to one, so positions carry over. */
-function cutFlyingQuestion(part: string): string {
-  let out = ""
-  let from = 0
-  for (const m of toTraditional(part).matchAll(FLYING_QUESTION)) {
-    out += part.slice(from, m.index)
-    from = m.index + m[0].length
-  }
-  return (out + part.slice(from)).replace(/[嗎吗]?[？?]*$/, "").trim()
-}
-
-/** History for the AI without the airspace exchange, but with any quote details sent along with it. */
+/**
+ * History for the AI. An airspace exchange is dropped only when the question holds no quote details;
+ * otherwise both sides stay word for word, so an address is never altered and the AI sees it was answered.
+ */
 export function withoutAirspaceTurns(history: readonly ChatRow[]): ChatRow[] {
-  return history.flatMap((m, i) => {
-    if (m.content === AIRSPACE_REPLY) return []
-    if (m.role !== "user" || history[i + 1]?.content !== AIRSPACE_REPLY) return [m]
-    const rest = m.content
-      .split(/(?<=[，。？！；,?!;\n嗎吗])/)
-      .map((part) => {
-        if (!mentionsFlying(part)) return part
-        const detail = cutFlyingQuestion(part)
-        return DETAIL.test(detail) || OTHER.test(normalize(detail)) ? detail : ""
-      })
-      .join("")
-      .trim()
-    return DETAIL.test(rest) || OTHER.test(normalize(rest)) ? [{ ...m, content: rest }] : []
-  })
+  const flyingOnly = (m?: ChatRow) => m?.role === "user" && !DETAIL.test(m.content) && !OTHER.test(normalize(m.content))
+  return history.filter((m, i) =>
+    m.content === AIRSPACE_REPLY ? !flyingOnly(history[i - 1]) : !(history[i + 1]?.content === AIRSPACE_REPLY && flyingOnly(m)))
 }
