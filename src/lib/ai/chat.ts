@@ -80,7 +80,7 @@ export async function handleAiChat(replyToken: string, userText: string, turn: C
           textParts.push(block.text)
         }
       }
-      const rawText = guardFlyableClaim(textParts.join(""), history)
+      const rawText = guardFlyableClaim(textParts.join(""), history, userText)
 
       const lineMessages: LineMessage[] = []
 

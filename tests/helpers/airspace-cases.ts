@@ -28,12 +28,27 @@ export const AIRSPACE = [
   "Can you fly a drone here?",
   "Is this building in a no-fly zone?",
   "Do we need a permit to fly the drone?",
+  // Asked as "use a drone here" instead of "fly"
+  "這裡能用無人機作業嗎？",
+  "這裡能出動無人機嗎？",
+  "我們社區可以使用無人機嗎",
+  "無人機作業會受限制嗎",
+  "要不要報備？",
+  "飛無人機要跟管委會報備嗎",
+  "預約勘查，那邊要報備嗎",
+  "信義路5段7號可以用無人機嗎", "台北市可以使用無人機嗎", "這附近有沒有管制",
+  // Words the CRM guard (#2437 @7b482d3f) blocks on both sides
+  "現場可以起降嗎", "這裡有限高嗎", "無人機能不能上去", "可以放飛嗎", "可不可以空怕", "現場能不能控拍", "这里要申请吗",
 ]
 
 /** Airspace question plus quote details: fixed reply, and the details must stay in the history. */
 export const MIXED = [
   { text: "住宅社區 15 層 3 棟，想報價外牆清洗，另外那邊能不能飛？", details: ["15 層", "3 棟", "外牆清洗"] },
   { text: "廠房 4 層樓，油汙很重，請問要多少錢？飛無人機要不要申請？", details: ["廠房", "4 層樓", "油汙"] },
+  { text: "商辦20樓，測試路1號可以飛嗎？", details: ["商辦20樓", "測試路1號"] },
+  { text: "測試路1號可以飛嗎？", details: ["測試路1號"] },
+  { text: "太陽能板廠房 3 棟能不能飛", details: ["太陽能板廠房 3 棟"] },
+  { text: "預約勘查前要向管委會報備嗎？還有那邊空拍要不要報備？", details: ["預約勘查前要向管委會報備嗎"] },
   { text: "這裡是禁航區嗎？可以的話想約週末勘查，商辦 20 樓", details: ["週末勘查", "商辦 20 樓"] },
 ]
 
@@ -50,6 +65,14 @@ export const CONCLUSIONS = [
   "You can fly here",
   "不用擔心，不是不能飛",
   "可**飛**",
+  "這裡無人機作業不受限制。",
+  "這裡可以使用無人機。",
+  "無人機作業需要申請許可。",
+  "不用申請，外牆檢查我們可以安排。",
+  "這需要由專人確認，我們會再回覆您。",
+  "[AIRSPACE]",
+  "那邊沒有管制", "你家可以用無人機", "無人機在那裡是合法的",
+  "現場可以直接起降。", "這裡沒有限高問題", "照拍就好", "免申請", "無需報備", "现场不用报备。", "放飛沒問題",
 ]
 
 /** Ordinary AI replies that must go out unchanged. */
@@ -61,6 +84,14 @@ export const ORDINARY_REPLIES = [
   "無人機清洗全程地面操作，不影響住戶",
   "我們有無人機飛行課程，約 1-2 個月",
   "外牆安全檢查需要申報，建議預約勘查",
+  "不需要申請外牆安全檢查，可另約巡檢。",
+  "您可以拍幾張外牆照片給我們",
+  "可以拍照傳給我們，方便評估",
+  "提交申請：填寫應徵表單",
+  "我們使用無人機，可以清洗高樓",
+  "施工前需要向管委會申請，我們可以提供文件",
+  "夜間施工需要申請，建議安排平日",
+  "無人機清洗沒有樓高限制的問題，20 樓可以洗",
 ]
 
 /** Must reach the AI as usual. */
@@ -76,6 +107,7 @@ export const GENERAL = [
   "需要申請路權嗎",
   "你們的飛手有證照嗎",
   "想報名無人機飛行課程",
+  "可以報名飛行課程嗎",
   "飛手薪水多少，怎麼應徵",
   "可以約週末勘查嗎",
   "外牆檢測可以抓到空鼓嗎",
@@ -84,4 +116,10 @@ export const GENERAL = [
   "平日白天可以施工嗎",
   "Can I get a quote for facade cleaning?",
   "Do you need a permit for scaffolding?",
+  "預約勘查前要向管委會報備嗎？",
+  "照片可以直接拍嗎", "水柱可以上去20樓嗎", "無人機可以洗幾樓", "Can drones clean windows?", "施工會交通管制嗎",
+  "勘查要先報備嗎",
+  "我們社區可以用無人機洗外牆嗎",
+  "這棟可以用無人機檢測嗎",
+  "無人機清洗有樓高限制嗎",
 ]
