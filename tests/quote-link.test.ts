@@ -17,8 +17,21 @@ test("customer-facing text no longer points to the dead quote site or an online 
   }
 })
 
-test("the prompt sends customers to the contact form, in Chinese and English", () => {
-  const prompt = read("src/lib/ai/system-prompt.ts")
-  assert.ok(prompt.includes("https://www.drone168.com/contact"))
-  assert.ok(prompt.includes("https://www.drone168.com/en/contact"))
+const line = (start: string) => {
+  const found = read("src/lib/ai/system-prompt.ts").split("\n").find((l) => l.startsWith(start))
+  assert.ok(found, `missing prompt line: ${start}`)
+  return found
+}
+const FORM = /https:\/\/www\.drone168\.com\/contact.*英文.*https:\/\/www\.drone168\.com\/en\/contact/
+
+test("the quote flow and the company info give the contact form, Chinese by default and English on request", () => {
+  assert.match(line("→ 最後告知："), FORM)
+  assert.match(line("→ 最後告知："), /填聯絡表單，由我們為您報價/)
+  assert.match(line("- 免費報價："), FORM)
+})
+
+test("old quote links from the knowledge base or history must not be repeated", () => {
+  const rule = line("- 報價網址只能給官網聯絡表單")
+  assert.match(rule, FORM)
+  assert.match(rule, /知識庫或先前對話出現其他報價網址.*線上估價.*不可轉述/)
 })
