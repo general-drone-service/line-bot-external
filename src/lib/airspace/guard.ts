@@ -61,13 +61,12 @@ const FLIGHT_CUE = /飛|無人機|空拍|航拍|空域|民航|航空|drone|uav|f
 const OTHER = /報價|估價|價格|價錢|多少錢|費用|收費|預約|勘查|場勘|清洗|清潔|柔洗|淨洗|精洗|施工|時段|時間|平日|週末|週[一二三四五六日]|假日|夜間|檢查|檢測|巡檢|申報|公安|管委會|路權|鷹架|補助|發票|合約|付款|訂金|尾款|課程|報名|應徵|證照|保險|電話/
 /** Short follow-ups that only make sense as "so can you fly?" right after the fixed reply. */
 const FOLLOW_UP = /^[^#]{0,12}(?:(?:可以|能|行|ok|okay|確定|可行|沒問題|真的)(?:嗎|吧|不|嘛)|可不可以|能不能|行不行|呢)$|^(?:那|所以)(?:可以|能|行)$|areyousure|isitok|yesorno/
-const BARE_YES = /^(?:是的?|對|當然|應該|基本上|通常)*(?:可以|沒問題|ok|okay|yes|行|能)(?:的|喔|哦|唷|啊|呀)*$/
+/** Nothing but agreement, in any combination: right after an airspace question it reads as "yes, you can fly". */
+const YES_ONLY = /^(?:可以|可|能|行|好|對|是|嗯|當然|應該|基本上|通常|沒有?問題|沒關係|放心|的|都|喔|哦|唷|啊|啦|呀|吧|了|okay|ok|yes|yeah|yep|sure|fine|goahead|noproblem|ofcourse)+$/
 /** A reply has no reason to mention flying at all, once pilots, courses and the like are taken out. */
 const REPLY_FLYING = new RegExp(`飛|fly|flight|${DRONE}(?:作業|使用|操作|施工)?沒有?問題`)
 /** The AI promising a person for this question in its own words; staff must hear about it. */
-const PROMISED_PERSON = /^這(?:個|部分|問題|會|需要?|要|得|必須)*由專人確認(?=$|我們|會|再|喔)|(?:是否|能否|能不能|可不可以)[^#]{0,8}(?:作業|施作|用無人機)[^#]{0,8}專人[^#]{0,4}(?:確認|回覆)/
-/** Quote details; a message holding any of them stays in the history word for word. */
-const DETAIL = /\d|[路街巷號區市縣鄉鎮村樓層棟戶]|住宅|社區|大樓|透天|廠房|商辦|太陽能/
+const PROMISED_PERSON = /^這(?:個|部分|問題|會|需要?|要|得|必須)*由專人確認(?=$|(?:我們)?會?再回覆|喔)|(?:是否|能否|能不能|可不可以)[^#]{0,8}(?:作業|施作|用無人機)[^#]{0,8}專人[^#]{0,4}(?:確認|回覆)/
 
 const RECENT_MESSAGES = 6 // 3 turns
 const recentlyAsked = (history: readonly ChatRow[]) =>
@@ -109,16 +108,6 @@ export function guardFlyableClaim(reply: string, history: readonly ChatRow[], us
     // Stricter than for questions: here a space does end the clause
     || reply.split(/\s/).some((part) => DRONE_USE.test(normalize(part)))
     || PROMISED_PERSON.test(n)
-    || (recentlyAsked(history) && BARE_YES.test(n))
+    || (recentlyAsked(history) && YES_ONLY.test(n))
   return blocked ? AIRSPACE_REPLY : reply
-}
-
-/**
- * History for the AI. An airspace exchange is dropped only when the question holds no quote details;
- * otherwise both sides stay word for word, so an address is never altered and the AI sees it was answered.
- */
-export function withoutAirspaceTurns(history: readonly ChatRow[]): ChatRow[] {
-  const flyingOnly = (m?: ChatRow) => m?.role === "user" && !DETAIL.test(m.content) && !OTHER.test(normalize(m.content))
-  return history.filter((m, i) =>
-    m.content === AIRSPACE_REPLY ? !flyingOnly(history[i - 1]) : !(history[i + 1]?.content === AIRSPACE_REPLY && flyingOnly(m)))
 }

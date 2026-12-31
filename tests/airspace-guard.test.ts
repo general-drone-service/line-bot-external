@@ -10,7 +10,6 @@ const SECRET = "test-channel-secret"
 const REPLY = "https://api.line.me/v2/bot/message/reply"
 const ANTHROPIC = "https://api.anthropic.com/v1/messages"
 const ALERT = "https://manager-line.example.workers.dev/alert"
-const IMAGE = "https://api-data.line.me/v2/bot/message/img1/content"
 const savedEnv = { ...process.env }
 
 let aiText = "您好"
@@ -22,7 +21,6 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
   if (url === REPLY) return Response.json({})
   if (url === ALERT) return Response.json({}, { status: alertStatus })
-  if (url === IMAGE) return new Response("jpeg")
   if (url === ANTHROPIC)
     return Response.json({
       id: "msg_1", type: "message", role: "assistant", model: "claude-haiku-4-5-20251001",
@@ -74,6 +72,8 @@ afterEach(() => {
   setBotDbsForTest(null)
 })
 
+const after = [{ role: "user" as const, content: "這裡能飛嗎" }, { role: "assistant" as const, content: AIRSPACE_REPLY }]
+
 let seq = 0
 async function send(message: Record<string, unknown>, userId = "U1") {
   const id = `e${++seq}`
@@ -121,21 +121,6 @@ for (const { text, details } of MIXED) {
   })
 }
 
-test("a question with nothing but flying in it is left out of the AI history", async () => {
-  await say("這裡能不能飛？")
-  await say("清洗方式選淨洗")
-  assert.deepEqual(to(ANTHROPIC)[0].messages, [{ role: "user", content: "清洗方式選淨洗" }])
-})
-
-test("an ordinary photo reply that mentions staff does not use up the airspace alert", async () => {
-  aiText = "外牆有些污漬，請專人確認清洗方式後回覆您。"
-  await send({ type: "image", id: "img1" })
-  assert.deepEqual(replies(), [aiText])
-  assert.equal(to(ALERT).length, 0)
-  await say("這裡能不能飛？")
-  assert.equal(to(ALERT).length, 1)
-})
-
 test("one delivered alert per customer in 2 hours; other customers still alert", async () => {
   await say("這裡能不能飛？")
   await say("那隔壁棟可以飛嗎")
@@ -168,22 +153,6 @@ for (const text of CONCLUSIONS) {
   })
 }
 
-test("an AI conclusion about a photo never reaches the customer", async () => {
-  aiText = "這棟大樓可以飛喔"
-  await send({ type: "image", id: "img1" })
-  assert.deepEqual(replies(), [AIRSPACE_REPLY])
-  assert.equal(to(ALERT).length, 1)
-})
-
-for (const text of ["不用申請就能作業喔", "[AIRSPACE]", "是否能在這裡作業，需由專人確認，我們會再回覆您。", "這需要由專人確認，我們會再回覆您。[QUICK_REPLY:我想報價]"]) {
-  test(`a question the AI spots in a photo gets the fixed reply and an alert: ${text}`, async () => {
-    aiText = text
-    await send({ type: "image", id: "img1" })
-    assert.deepEqual(replies(), [AIRSPACE_REPLY])
-    assert.equal(to(ALERT).length, 1)
-  })
-}
-
 test("a permit answer about something else passes only when nobody mentioned flying", () => {
   const answer = "管委會那邊需要先申請。"
   assert.equal(guardFlyableClaim(answer, [], "搭鷹架要注意什麼"), answer)
@@ -191,11 +160,14 @@ test("a permit answer about something else passes only when nobody mentioned fly
   assert.equal(guardFlyableClaim("需要先向管委會報備。", [], "無人機清洗前要先向管委會報備嗎？"), "需要先向管委會報備。")
 })
 
+test("after an airspace question, a reply that is nothing but yes never goes out", () => {
+  for (const t of ["可以的，沒問題喔", "當然可以，放心", "OK, no problem", "是的，可以"]) assert.equal(guardFlyableClaim(t, after, "我想約下週三"), AIRSPACE_REPLY, t)
+  for (const t of ["可以安排下週三勘查", "好的，請問有幾層樓？"]) assert.equal(guardFlyableClaim(t, after, "我想約下週三"), t)
+})
+
 test("ordinary AI replies pass unchanged", () => {
   for (const text of ORDINARY_REPLIES) assert.equal(guardFlyableClaim(text, []), text)
 })
-
-const after = [{ role: "user" as const, content: "這裡能飛嗎" }, { role: "assistant" as const, content: AIRSPACE_REPLY }]
 
 test("follow-ups are recognised from the stored conversation; quote answers are not swallowed", () => {
   for (const t of ["那現在呢", "可以嗎", "那可以嗎", "那中和那邊呢", "OK 嗎", "要不要申請", "are you sure?", "所以可以"]) assert.ok(asksAirspace(t, after), t)

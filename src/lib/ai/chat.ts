@@ -7,7 +7,7 @@ import type { LineMessage } from "@/lib/line"
 import { quickReply } from "@/lib/line"
 import { loadHistory, saveMessage } from "./history"
 import type { ChatTurn } from "./history"
-import { AIRSPACE_REPLY, asksAirspace, guardFlyableClaim, withoutAirspaceTurns } from "@/lib/airspace/guard"
+import { AIRSPACE_REPLY, asksAirspace, guardFlyableClaim } from "@/lib/airspace/guard"
 import { alertAirspaceQuestion } from "@/lib/airspace/alert"
 
 const QUICK_REPLY_REGEX = /\[QUICK_REPLY:([^\]]+)\]\s*$/
@@ -50,7 +50,7 @@ export async function handleAiChat(replyToken: string, userText: string, turn: C
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const messages: any[] = [
-    ...withoutAirspaceTurns(history).map((m) => ({ role: m.role, content: m.content })),
+    ...history.map((m) => ({ role: m.role, content: m.content })),
     { role: "user", content: userText },
   ]
 
