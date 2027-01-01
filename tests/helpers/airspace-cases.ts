@@ -93,6 +93,16 @@ export const CONCLUSIONS = [
   "無人機可以進場", "無人機到現場作業沒問題", "這裡無人機能起降", "無人機在貴大樓施工 OK", "Drones are welcome there",
   // 使用, 施工 and 執行 count only next to a place (manager 2159)
   "無人機在現場可以施工", "該地址可以由無人機執行", "這裡使用無人機沒問題", "您的大樓可以讓無人機施工", "可以安排無人機到那邊施工",
+  "該社區可以由無人機施工", "這個區域可以使用無人機清洗", "那個地點可以使用無人機清洗", "這地點可以使用無人機清洗", "此地可以使用無人機清洗",
+  "信義區可以使用無人機清洗", "台北市可以使用無人機清洗", "測試路1號可以使用無人機清洗",
+  // The drone itself is fine, or the rules allow it, with no place named
+  "無人機可以施工", "無人機可以使用", "無人機施工是可以的", "無人機執行沒有限制，可以安排", "可以，無人機施工不受影響", "依規定可以使用無人機清洗",
+  // Split over two sentences
+  "我們使用無人機。您那邊可以施工。", "無人機施工？可以。", "這裡沒問題。無人機可以施工。", "信義區沒有問題。可以使用無人機清洗。",
+  "已確認。無人機可以施工。", "您的社區沒問題，\n可以使用無人機清洗。", "可以使用無人機清洗。不用另外申請。",
+  "Drones can work at your building", "We can use drones at your address", "Drones can operate in your area", "We can use a drone here to clean", "Drone cleaning is okay at this location",
+  "No permission needed, we can use drones", "No authorization required for drones", "You don't need a permit", "Permission granted", "Authorized for drone work",
+  "We use drones. Your area is fine.", "Your area is fine for drones",
   "It's fine to fly there", "You don't need a permit to fly",
   "這裡可以用無人機清洗。", "可以用無人機 也能安排勘查", "可以用無人機 清洗這種外牆。", "您那邊能用無人機洗，不用擔心。",
   "那邊沒有管制", "你家可以用無人機", "無人機在那裡是合法的",
@@ -115,7 +125,8 @@ export const ORDINARY_REPLIES = [
   "可以拍照傳給我們，方便評估",
   "提交申請：填寫應徵表單",
   "無人機可以清洗磁磚", "無人機能洗到 30 層樓", "用無人機清洗，不用搭鷹架", "We clearly explain every step of drone cleaning", "Drones can clean glass and tiles",
-  "我們會說明清楚，再幫您安排", "We can clear the stains on your wall",
+  "我們會說明清楚，再幫您安排", "We can clear the stains on your wall", "Drones can clean your windows", "We use drones, so you can avoid scaffolding. What is your address?",
+  "我們使用無人機清洗。您那邊方便提供地址嗎？", "請問社區有幾層樓？我們可以使用無人機清洗。",
 
   "可以用無人機清洗，要不要安排勘查？",
   "外牆有些污漬，請專人確認清洗方式後回覆您。", "這面牆的污漬由專人確認清洗方式", "這個需要由專人確認，我們會協助安排勘查。",
