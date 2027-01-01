@@ -17,7 +17,7 @@ const SIMPLIFIED: Record<string, string> = {
   系: "係", 个: "個", 们: "們", 传: "傳", 动: "動", 喷: "噴", 严: "嚴", 团: "團", 执: "執", 涂: "塗", 压: "壓", 专: "專", 对: "對", 几: "幾", 张: "張", 征: "徵",
   挥: "揮", 摄: "攝", 样: "樣", 权: "權", 欢: "歡", 净: "淨", 测: "測", 奖: "獎", 获: "獲", 当: "當", 发: "發", 纪: "紀", 经: "經", 练: "練", 处: "處", 补: "補",
   订: "訂", 训: "訓", 记: "記", 评: "評", 志: "誌", 认: "認", 课: "課", 证: "證", 贵: "貴", 贴: "貼", 辉: "輝", 周: "週", 进: "進", 违: "違", 适: "適", 录: "錄",
-  钱: "錢", 关: "關", 阳: "陽", 队: "隊", 随: "隨", 险: "險", 须: "須", 验: "驗", 鹰: "鷹", 点: "點", 复: "覆",
+  钱: "錢", 关: "關", 阳: "陽", 队: "隊", 随: "隨", 险: "險", 须: "須", 验: "驗", 鹰: "鷹", 点: "點", 复: "覆", 现: "現",
 }
 const toTraditional = (text: string) => text.replace(/./gu, (c) => SIMPLIFIED[c] ?? c)
 
@@ -48,8 +48,9 @@ const CLAIM = new RegExp([
 // "Can we use a drone here"; checked per clause so a later "also book a survey" cannot excuse it
 const USE_DRONE = `(?:可以?|能夠?|允許|准許|開放)[^#]{0,4}(?:用|操作|出動|派|允許|准許|開放)${DRONE}`
 const DRONE_USE = new RegExp(`${USE_DRONE}(?!${SERVICE}|或)`)
+const PLACE = "(?:[這那][裡邊]|當地|附近|旁邊|該處|此處|這個(?:地點|地址|位置)|[你您]家|[你您]的|貴|[這那]棟)"
 /** In a reply, naming the site makes even "a drone can clean it" a conclusion about that site. */
-const DRONE_USE_AT_SITE = new RegExp(`(?:[這那][裡邊]|當地|附近|旁邊|該處|此處|這個(?:地點|地址|位置)|[你您]家|[你您]的|貴|[這那]棟)[^#]{0,8}${USE_DRONE}`)
+const DRONE_USE_AT_SITE = new RegExp(`${PLACE}[^#]{0,8}${USE_DRONE}`)
 // Questions only: typos, English, "use a drone here", next to an airport
 const QUESTION = new RegExp([
   "飛(?:嗎|不飛|了沒)|飛[^#]{0,8}(?:限制|核准)|飛(?:無人機|空拍機)|fly",
@@ -71,7 +72,11 @@ const FOLLOW_UP = /^[^#]{0,12}(?:(?:可以|能|行|ok|okay|確定|可行|沒問�
 /** Nothing but agreement, in any combination: right after an airspace question it reads as "yes, you can fly". */
 const YES_ONLY = /^(?:可以|可|能|行|好|對|是|嗯|當然|應該|基本上|通常|沒有?問題|沒關係|放心|的|都|喔|哦|唷|啊|啦|呀|吧|了|okay|ok|yes|yeah|yep|sure|fine|goahead|noproblem|ofcourse)+$/
 /** Replies only: one sentence with a drone, a word of permission, and a place or action. Plain service talk lacks the last. */
-const DRONE_ALLOWED = [/無人機|空拍機|drone(?!168)/, /可以|(?<![功性智陽])能(?!力|源|量)|沒問題|歡迎|ok|welcome/, /進場|起降|起飛|升空|作業|施工|執行|使用|這裡|there|site/]
+const DRONE_PERMITTED = [/無人機|空拍機|drone(?!168)/, /可以|(?<![功性智陽])能(?!力|源|量)|沒問題|歡迎|ok|welcome/]
+const FLIGHT_ACTION = /進場|起降|起飛|升空|作業|這裡|there|site/
+/** Everyday service words: they count only next to a place, or right after an airspace question. */
+const WORK = /使用|施工|執行/
+const WORK_PLACE = new RegExp(`${PLACE}|現場|該地址`)
 /** A reply has no reason to mention flying at all, once pilots, courses and the like are taken out. */
 const REPLY_FLYING = new RegExp(`飛|fly|flight|${DRONE}(?:作業|使用|操作|施工)?沒有?問題`)
 /** The AI promising a person for this question in its own words; staff must hear about it. */
@@ -112,15 +117,18 @@ export function asksAirspace(text: string, history: readonly ChatRow[]): boolean
 /** Last check before the customer sees it, whatever was decided earlier. Replaces a whole AI reply that sounds like a flight or airspace conclusion, or that carries the [AIRSPACE] mark. */
 export function guardFlyableClaim(reply: string, history: readonly ChatRow[], userText = ""): string {
   const n = dropNeutral(normalize(reply))
+  const asked = recentlyAsked(history)
+  const droneAllowed = (sentence: string) => DRONE_PERMITTED.every((words) => words.test(sentence))
+    && (FLIGHT_ACTION.test(sentence) || (WORK.test(sentence) && (asked || WORK_PLACE.test(sentence))))
   const blocked = touchesFlight(reply, `${reply}\n${userText}`)
     || APPROVED.test(n)
     || n.includes("許可")
-    || reply.split(/[。？！；.?!;\n]/).map(normalize).some((sentence) => DRONE_ALLOWED.every((words) => words.test(sentence)))
+    || reply.split(/[。？！；.?!;\n]/).map(normalize).some(droneAllowed)
     || REPLY_FLYING.test(n)
     || DRONE_USE_AT_SITE.test(n)
     // Stricter than for questions: here a space does end the clause
     || reply.split(/\s/).some((part) => DRONE_USE.test(normalize(part)))
     || PROMISED_PERSON.test(n)
-    || (recentlyAsked(history) && YES_ONLY.test(n))
+    || (asked && YES_ONLY.test(normalize(reply.replace(/\[QUICK_REPLY:[^\]]*\]\s*$/, ""))))
   return blocked ? AIRSPACE_REPLY : reply
 }

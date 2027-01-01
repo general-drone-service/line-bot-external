@@ -5,12 +5,14 @@ import { quickReply } from "@/lib/line"
 import { loadHistory, saveMessage } from "./history"
 import { describeError } from "@/lib/errors"
 import type { ChatTurn } from "./history"
+import { AIRSPACE_REPLY, guardFlyableClaim } from "@/lib/airspace/guard"
+import { alertAirspaceQuestion } from "@/lib/airspace/alert"
 
 const IMAGE_PROMPT = `你是 GDS 低空作業的客服。客戶傳了一張照片。
 
 用 2-3 句自然對話回覆，80 字以內。像跟朋友聊天一樣說你看到什麼（建築類型、外牆狀況），然後問要不要報價或安排勘查。
 
-不要說這個地點能不能飛無人機、飛行要不要申請；照片或對話裡有問到的話，請他用文字再問一次，由專人確認。
+不要說這個地點能不能飛無人機、飛行要不要申請；照片裡有文字問到的話，只輸出 [AIRSPACE]，不寫其他文字，系統會回覆客戶並通知同仁。對話裡已回覆過的不要重複。
 
 禁止條列式，禁止 Markdown 格式。純文字。
 
@@ -56,7 +58,7 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
         textParts.push(block.text)
       }
     }
-    rawText = textParts.join("")
+    rawText = guardFlyableClaim(textParts.join(""), history)
   } catch (err) {
     console.error("Image analysis error:", describeError(err))
     rawText = "抱歉，圖片分析暫時無法使用。您可以直接描述建築狀況，我來幫您評估！"
@@ -74,5 +76,6 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
 
   // Save before replying: a history write failure must fail the event before anything is sent
   await saveMessage(turn, "assistant", cleanText)
+  if (cleanText.includes(AIRSPACE_REPLY)) await alertAirspaceQuestion(turn.userId, history, "[客戶傳送了一張照片]")
   await reply(replyToken, [msg])
 }

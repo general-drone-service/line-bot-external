@@ -91,8 +91,8 @@ export const CONCLUSIONS = [
   "無人機已核准進場", "Approved.", "You are clear to go", "The drone is cleared for this site",
   // A drone, a word of permission, and a place or action in one sentence (manager 2156/2157)
   "無人機可以進場", "無人機到現場作業沒問題", "這裡無人機能起降", "無人機在貴大樓施工 OK", "Drones are welcome there",
-  // Ordinary service talk, but the approved rule blocks it (使用, 施工)
-  "我們使用無人機，可以清洗高樓", "可以使用無人機或繩索施工",
+  // 使用, 施工 and 執行 count only next to a place (manager 2159)
+  "無人機在現場可以施工", "該地址可以由無人機執行", "這裡使用無人機沒問題", "您的大樓可以讓無人機施工", "可以安排無人機到那邊施工",
   "It's fine to fly there", "You don't need a permit to fly",
   "這裡可以用無人機清洗。", "可以用無人機 也能安排勘查", "可以用無人機 清洗這種外牆。", "您那邊能用無人機洗，不用擔心。",
   "那邊沒有管制", "你家可以用無人機", "無人機在那裡是合法的",
@@ -101,6 +101,8 @@ export const CONCLUSIONS = [
 
 /** Ordinary AI replies that must go out unchanged. */
 export const ORDINARY_REPLIES = [
+  "我們使用無人機，可以清洗高樓", "可以使用無人機或繩索施工", "無人機施工可以避免搭鷹架，住戶不受影響。", "無人機施工通常一到兩天可以完成。",
+  "使用無人機巡檢外牆，可以找出磁磚裂縫。", "週末也可以安排無人機施工，費用會另外加計。", "住宅社區可以使用無人機清洗，基礎單價依面積計算。",
   "請問有幾層樓呢？",
   "可以的，幫您安排週末勘查",
   "我們的飛手都有民航局證照，也有 3,000 萬責任險",
