@@ -17,7 +17,8 @@ const SIMPLIFIED: Record<string, string> = {
   系: "係", 个: "個", 们: "們", 传: "傳", 动: "動", 喷: "噴", 严: "嚴", 团: "團", 执: "執", 涂: "塗", 压: "壓", 专: "專", 对: "對", 几: "幾", 张: "張", 征: "徵",
   挥: "揮", 摄: "攝", 样: "樣", 权: "權", 欢: "歡", 净: "淨", 测: "測", 奖: "獎", 获: "獲", 当: "當", 发: "發", 纪: "紀", 经: "經", 练: "練", 处: "處", 补: "補",
   订: "訂", 训: "訓", 记: "記", 评: "評", 志: "誌", 认: "認", 课: "課", 证: "證", 贵: "貴", 贴: "貼", 辉: "輝", 周: "週", 进: "進", 违: "違", 适: "適", 录: "錄",
-  钱: "錢", 关: "關", 阳: "陽", 队: "隊", 随: "隨", 险: "險", 须: "須", 验: "驗", 鹰: "鷹", 点: "點", 复: "覆", 现: "現", 县: "縣", 号: "號", 响: "響",
+  钱: "錢", 关: "關", 阳: "陽", 队: "隊", 随: "隨", 险: "險", 须: "須", 验: "驗", 鹰: "鷹", 点: "點", 复: "覆", 现: "現", 县: "縣", 号: "號", 响: "響", 园: "園", 厂: "廠", 减: "減", 产: "產", 节: "節", 网: "網", 缩: "縮", 车: "車", 较: "較",
+  门: "門", 顶: "頂", 马: "馬",
 }
 const toTraditional = (text: string) => text.replace(/./gu, (c) => SIMPLIFIED[c] ?? c)
 
@@ -74,9 +75,11 @@ const YES_ONLY = /^(?:可以|可|能|行|好|對|是|嗯|當然|應該|基本上
 /** Replies only: one sentence with a drone, a word of permission, and a place or action. Plain service talk lacks the last. */
 const DRONE_PERMITTED = [/無人機|空拍機|drone(?!168)/, /可以|(?<![功性智陽])能(?!力|源|量)|沒問題|歡迎|ok|welcome/]
 const FLIGHT_ACTION = /進場|起降|起飛|升空|作業|這裡|there|site/
-/** Everyday service words: they count only next to a place or a rule, or right after an airspace question. */
+/** Everyday service words. They block like an action unless the sentence only states a benefit (BENEFIT) and names no place or rule. */
 const WORK = /使用|施工|執行/
-const WORK_PLACE = new RegExp(`${PLACE}|現場|(?<!社)區|[縣市路號]|規定|法規|限制`)
+const WORK_PLACE = new RegExp(`${PLACE}|現場|(?<!社)區|縣|(?<![都超城])市|(?<![封道網馬])路|號|規定|法規|限制|屋頂|頂樓|樓頂|上方|上空|校園|中庭|停車場|門前|門口|廠區|園區|院子|空地`)
+/** "可以" about what the job achieves, not about whether the drone may be used. Anything unlisted stays blocked. */
+const BENEFIT = new RegExp(`可以(?:大幅|有效|一次)?(?:清洗|清潔|洗|避免|減少|降低|縮短|節省|找出|產出|完成|比較|把|做|從地面)|可以(?:使)?用${DRONE}或`, "g")
 /** "A drone is fine", with no job named. Tested on the whole reply, so "無人機施工？可以。" counts. */
 const DRONE_FINE = new RegExp(`${DRONE}(?:作業|使用|操作|施工|執行)?是?(?:(?:可以|ok)(?:的|使用|施工|執行|操作)?$|(?:沒有|不受)(?:任何)?(?:限制|影響))`)
 /** A sentence saying the place is fine; a conclusion once a drone appears anywhere in the reply. */
@@ -125,7 +128,8 @@ export function guardFlyableClaim(reply: string, history: readonly ChatRow[], us
   const n = dropNeutral(normalize(reply))
   const asked = recentlyAsked(history)
   const droneAllowed = (sentence: string) => DRONE_PERMITTED.every((words) => words.test(sentence))
-    && (FLIGHT_ACTION.test(sentence) || (WORK.test(sentence) && (asked || WORK_PLACE.test(sentence))))
+    && (FLIGHT_ACTION.test(sentence) || (WORK.test(sentence)
+      && (asked || WORK_PLACE.test(sentence) || DRONE_PERMITTED[1].test(sentence.replace(BENEFIT, "#")))))
   const blocked = touchesFlight(reply, `${reply}\n${userText}`)
     || APPROVED.test(n)
     || n.includes("許可")
