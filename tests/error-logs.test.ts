@@ -3,12 +3,15 @@ import crypto from "node:crypto"
 import { readdirSync, readFileSync } from "node:fs"
 import { afterEach, beforeEach, test } from "node:test"
 import { inspect } from "node:util"
+import Anthropic from "@anthropic-ai/sdk"
+import ts from "typescript"
 import { GET as cronGET } from "@/app/api/cron/crm-outbox/route"
 import { POST as pausePOST } from "@/app/api/bot-pause/route"
 import { loadHistory } from "@/lib/ai/history"
 import { executeTool } from "@/lib/ai/tools"
 import { setBotDbsForTest, type BotDb } from "@/lib/botdb"
 import { GatewayError } from "@/lib/botdb/gateway"
+import { describeError } from "@/lib/errors"
 import { searchKnowledge } from "@/lib/knowledge/search"
 import { reply, LineApiError } from "@/lib/line/send"
 import { handleWebhookRequest } from "@/lib/line/webhook"
@@ -180,17 +183,76 @@ test("CRM outbox cron failure", async () => {
   assertLogged("CRM outbox flush failed:")
 })
 
-// Also covers worker/index.ts, which cannot be imported here (vinext entry)
-test("no log call in src or worker prints a raw error or upstream text", () => {
-  const raw: string[] = []
-  for (const dir of ["src", "worker"]) {
-    for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
-      if (!/\.tsx?$/.test(file)) continue
-      readFileSync(`${dir}/${file}`, "utf8").split("\n").forEach((line, i) => {
-        const call = line.match(/console\.\w+\((.*)/)?.[1].replaceAll("describeError(err)", "").replaceAll("(err as Error).name", "")
-        if (call && /\b(err|error|e|text|body)\b(?!")|\.message\b/.test(call.replace(/"[^"]*"/g, ""))) raw.push(`${dir}/${file}:${i + 1}`)
+// The code, type and request id come from a response body or header, so they are not trusted either
+test("text in an upstream code, type or request id is not logged", async () => {
+  process.env.BOT_DB = "crm"
+  process.env.LINE_BOT_DATA_URL = "https://gateway.test"
+  process.env.LINE_BOT_DATA_SECRET = "test"
+  for (const code of [CHAT, { note: CHAT }, "0912345678", "my wall", "wang"]) {
+    logged = []
+    setBotDbsForTest(null)
+    globalThis.fetch = (async () => Response.json({ error: { code, message: CHAT } }, { status: 500 })) as typeof fetch
+    await loadHistory("U1")
+    assertLogged("Failed to load chat history:", /status: 500, type: 'unrecognized'/)
+    assert.doesNotMatch(logged.join(), /0912|my wall|wang/)
+  }
+  for (const type of [CHAT, { note: CHAT }, [CHAT]]) {
+    const err = Anthropic.APIError.generate(500, { error: { type } }, undefined, new Headers({ "request-id": "call 0912345678" }))
+    assert.deepEqual(describeError(err), { status: 500, type: "unrecognized", requestId: "unrecognized" })
+  }
+})
+
+test("real upstream codes are kept", () => {
+  for (const code of ["23514", "LB423", "40P01", "PGRST116", "ECONNRESET", "ERR_INVALID_URL"]) {
+    assert.equal(describeError(Object.assign(new Error(CHAT), { code })).type, code)
+  }
+  const err = Anthropic.APIError.generate(529, { error: { type: "overloaded_error" } }, undefined, new Headers({ "request-id": "req_011CSHoEeqs5C35K2UUqR7Fy" }))
+  assert.deepEqual(describeError(err), { status: 529, type: "overloaded_error", requestId: "req_011CSHoEeqs5C35K2UUqR7Fy" })
+})
+
+/** Log arguments that use a caught error (other than via describeError or its name) or upstream text. */
+function rawLogArgs(source: string): string[] {
+  const file = ts.createSourceFile("x.tsx", source, ts.ScriptTarget.Latest, true)
+  const banned = new Set(["text", "body"])
+  const walk = (node: ts.Node, visit: (n: ts.Node) => boolean | void) => {
+    if (visit(node) !== false) node.forEachChild((child) => walk(child, visit))
+  }
+  walk(file, (n) => {
+    if (ts.isCatchClause(n) && n.variableDeclaration) banned.add(n.variableDeclaration.name.getText())
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "catch") {
+      const handler = n.arguments[0]
+      if (handler && ts.isArrowFunction(handler)) handler.parameters.forEach((p) => banned.add(p.name.getText()))
+    }
+  })
+  const found: string[] = []
+  walk(file, (call) => {
+    if (!ts.isCallExpression(call) || !/^console\.\w+$/.test(call.expression.getText())) return
+    for (const arg of call.arguments) {
+      walk(arg, (n) => {
+        if (ts.isCallExpression(n) && n.expression.getText() === "describeError") return false
+        if (ts.isPropertyAccessExpression(n)) {
+          if (n.name.text === "name") return false
+          if (["message", "error", "stack", "cause"].includes(n.name.text)) found.push(n.getText())
+        }
+        if (ts.isIdentifier(n) && banned.has(n.text)) found.push(n.text)
       })
     }
+  })
+  return found
+}
+
+test("the log scan sees multi-line calls and any caught variable name", () => {
+  assert.deepEqual(rawLogArgs('try { f() } catch (boom) { console.error(\n  "x",\n  boom\n) }'), ["boom"])
+  assert.deepEqual(rawLogArgs('p.catch((why) =>\n  console.error("x", `${why}`))'), ["why"])
+  assert.deepEqual(rawLogArgs('console.error("x", result.error)'), ["result.error"])
+  assert.deepEqual(rawLogArgs('try { f() } catch (err) { console.error("x", describeError(err), (err as Error).name) }'), [])
+})
+
+// Also covers worker/index.ts, which cannot be imported here (vinext entry)
+test("no log call in src or worker prints a raw error or upstream text", () => {
+  for (const dir of ["src", "worker"]) {
+    for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+      if (/\.tsx?$/.test(file)) assert.deepEqual(rawLogArgs(readFileSync(`${dir}/${file}`, "utf8")), [], `${dir}/${file}`)
+    }
   }
-  assert.deepEqual(raw, [])
 })
