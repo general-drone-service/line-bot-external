@@ -188,22 +188,24 @@ test("text in an upstream code, type or request id is not logged", async () => {
   process.env.BOT_DB = "crm"
   process.env.LINE_BOT_DATA_URL = "https://gateway.test"
   process.env.LINE_BOT_DATA_SECRET = "test"
-  for (const code of [CHAT, { note: CHAT }, "0912345678", "my wall", "wang"]) {
+  for (const code of [CHAT, { note: CHAT }, "0912345678", "my wall", "wang", "TEL_0912345678", "ERR_0912345678", "HELLO_WALL"]) {
     logged = []
     setBotDbsForTest(null)
     globalThis.fetch = (async () => Response.json({ error: { code, message: CHAT } }, { status: 500 })) as typeof fetch
     await loadHistory("U1")
     assertLogged("Failed to load chat history:", /status: 500, type: 'unrecognized'/)
-    assert.doesNotMatch(logged.join(), /0912|my wall|wang/)
+    assert.doesNotMatch(logged.join(), /0912|my wall|wang|HELLO/)
   }
-  for (const type of [CHAT, { note: CHAT }, [CHAT]]) {
-    const err = Anthropic.APIError.generate(500, { error: { type } }, undefined, new Headers({ "request-id": "call 0912345678" }))
-    assert.deepEqual(describeError(err), { status: 500, type: "unrecognized", requestId: "unrecognized" })
+  for (const type of [CHAT, { note: CHAT }, [CHAT], "wang_error"]) {
+    for (const id of ["call 0912345678", "req_0912345678"]) {
+      const err = Anthropic.APIError.generate(500, { error: { type } }, undefined, new Headers({ "request-id": id }))
+      assert.deepEqual(describeError(err), { status: 500, type: "unrecognized", requestId: "unrecognized" })
+    }
   }
 })
 
 test("real upstream codes are kept", () => {
-  for (const code of ["23514", "LB423", "40P01", "PGRST116", "ECONNRESET", "ERR_INVALID_URL"]) {
+  for (const code of ["23514", "LB423", "40P01", "PGRST116", "ECONNRESET", "EAI_AGAIN", "ERR_INVALID_URL", "UND_ERR_SOCKET"]) {
     assert.equal(describeError(Object.assign(new Error(CHAT), { code })).type, code)
   }
   const err = Anthropic.APIError.generate(529, { error: { type: "overloaded_error" } }, undefined, new Headers({ "request-id": "req_011CSHoEeqs5C35K2UUqR7Fy" }))
@@ -221,7 +223,7 @@ function rawLogArgs(source: string): string[] {
     if (ts.isCatchClause(n) && n.variableDeclaration) banned.add(n.variableDeclaration.name.getText())
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "catch") {
       const handler = n.arguments[0]
-      if (handler && ts.isArrowFunction(handler)) handler.parameters.forEach((p) => banned.add(p.name.getText()))
+      if (handler && (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))) handler.parameters.forEach((p) => banned.add(p.name.getText()))
     }
   })
   const found: string[] = []
@@ -244,6 +246,7 @@ function rawLogArgs(source: string): string[] {
 test("the log scan sees multi-line calls and any caught variable name", () => {
   assert.deepEqual(rawLogArgs('try { f() } catch (boom) { console.error(\n  "x",\n  boom\n) }'), ["boom"])
   assert.deepEqual(rawLogArgs('p.catch((why) =>\n  console.error("x", `${why}`))'), ["why"])
+  assert.deepEqual(rawLogArgs("p.catch(function (failure) { console.error(failure) })"), ["failure"])
   assert.deepEqual(rawLogArgs('console.error("x", result.error)'), ["result.error"])
   assert.deepEqual(rawLogArgs('try { f() } catch (err) { console.error("x", describeError(err), (err as Error).name) }'), [])
 })

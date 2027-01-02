@@ -1,8 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk"
 
-// SQLSTATE (23514, LB423), PGRST116, ECONNRESET, ERR_INVALID_URL, overloaded_error
-const CODE = /^(?=.{1,64}$)(?:[0-9A-Z]{5}|[A-Z][A-Z0-9_]*|[a-z_]+_error)$/
-const REQUEST_ID = /^req_\w{1,64}$/
+// SQLSTATE (23514, LB423), PostgREST (PGRST116), Node (ECONNRESET, EAI_AGAIN, ERR_INVALID_URL, UND_ERR_SOCKET)
+const CODE = /^(?:[0-9A-Z]{5}|PGRST\d{3}|E[A-Z]{3,}|EAI_[A-Z]+|(?:UND_)?ERR_[A-Z_]+)$/
+// The SDK's ErrorType plus request_too_large (HTTP 413)
+const ANTHROPIC_TYPE =
+  /^(?:(?:invalid_request|authentication|permission|not_found|rate_limit|timeout|overloaded|api|billing)_error|request_too_large)$/
+// Seven digits in a row look like a phone number, not a random id
+const REQUEST_ID = /^req_(?!\w*\d{7})\w{1,64}$/
 
 /** These values come from upstream responses: anything not shaped like a code could be free text. */
 const known = (value: unknown, shape: RegExp) =>
@@ -26,5 +30,5 @@ export function describeError(err: unknown): { status: number | null; type: stri
     return { status: typeof status === "number" ? status : null, type: typeof code === "number" ? err.name : known(code, CODE) ?? err.name, requestId: null }
   }
   const body = err.error as { error?: { type?: unknown } } | undefined
-  return { status: err.status ?? null, type: known(body?.error?.type, CODE), requestId: known(err.requestID, REQUEST_ID) }
+  return { status: err.status ?? null, type: known(body?.error?.type, ANTHROPIC_TYPE), requestId: known(err.requestID, REQUEST_ID) }
 }
