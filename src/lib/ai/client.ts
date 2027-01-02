@@ -9,7 +9,8 @@ export function getAnthropicClient(): Anthropic {
   if (!_client) {
     const apiKey = process.env.ANTHROPIC_API_KEY
     if (!apiKey) throw new Error("Missing ANTHROPIC_API_KEY")
-    _client = new Anthropic({ apiKey })
+    // Off whatever ANTHROPIC_LOG says: the SDK's debug log prints the whole conversation
+    _client = new Anthropic({ apiKey, logLevel: "off" })
   }
   return _client
 }
