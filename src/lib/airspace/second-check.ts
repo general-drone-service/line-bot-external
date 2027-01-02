@@ -48,7 +48,8 @@ export async function judgeReply(getClient: () => Anthropic, input: CheckInput, 
   const done = (result: Judgement["result"], error: Judgement["error"] = null): Judgement =>
     ({ result, ms: Date.now() - start, timedOut: result === "failed" && signal.aborted, usage, error })
   try {
-    const response = await getClient().messages.create({
+    // Off whatever ANTHROPIC_LOG says: the SDK's debug log prints the whole conversation
+    const response = await getClient().withOptions({ logLevel: "off" }).messages.create({
       model,
       max_tokens: CHECK_MAX_TOKENS,
       system: CHECK_PROMPT,
@@ -64,9 +65,11 @@ export async function judgeReply(getClient: () => Anthropic, input: CheckInput, 
     }, { signal, maxRetries: 0 })
     usage = response.usage
     if (response.stop_reason !== "end_turn") return done("failed")
-    const answer = JSON.parse(response.content.map((block) => (block.type === "text" ? block.text : "")).join(""))
-    if (typeof answer?.conclusion !== "boolean") return done("failed")
-    return done(answer.conclusion ? "conclusion" : "clear")
+    // The whole answer must be this one field. JSON.parse would let extra fields through and keep the last of two
+    const answer = /^\s*\{\s*"conclusion"\s*:\s*(true|false)\s*\}\s*$/.exec(
+      response.content.map((block) => (block.type === "text" ? block.text : "")).join(""))
+    if (!answer) return done("failed")
+    return done(answer[1] === "true" ? "conclusion" : "clear")
   } catch (err) {
     return done("failed", describeError(err))
   }

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
 import crypto from "node:crypto"
 import { afterEach, beforeEach, mock, test } from "node:test"
+import { inspect } from "node:util"
 import { POST as webhook } from "@/app/api/webhook/route"
+import Anthropic from "@anthropic-ai/sdk"
 import { AIRSPACE_REPLY } from "@/lib/airspace/guard"
+import { judgeReply } from "@/lib/airspace/second-check"
 import { setBotDbsForTest, type BotDb, type NewChatRow } from "@/lib/botdb"
 
 const SECRET = "test-channel-secret"
@@ -144,6 +147,15 @@ const failures: [string, typeof check][] = [
   ["JSON null", () => message("null")],
   ["missing field", () => message("{}")],
   ["string instead of boolean", verdict("false")],
+  ["extra field", () => message('{"conclusion":false,"note":"x"}')],
+  ["same field twice", () => message('{"conclusion":true,"conclusion":false}')],
+  ["number instead of boolean", verdict(0)],
+  ["null instead of boolean", verdict(null)],
+  ["list around the object", () => message('[{"conclusion":false}]')],
+  ["text before", () => message('結果：{"conclusion":false}')],
+  ["text after", () => message('{"conclusion":false} 沒問題')],
+  ["code fence", () => message('```json\n{"conclusion":false}\n```')],
+  ["empty text", () => message("")],
   ["empty content", () => message("", { content: [] })],
   ["refusal", () => message('{"conclusion":false}', { stop_reason: "refusal" })],
   ["cut off", () => message('{"conclusion":false}', { stop_reason: "max_tokens" })],
@@ -228,4 +240,24 @@ test("the log holds the result and the time, never the conversation", async () =
   assert.match(lines[0], /"result":"conclusion".*"ms":\d+/)
   assert.match(lines[1], /"result":"failed".*"ms":\d+/)
   for (const part of ["客戶原話", MISSED]) assert.ok(!logs.join("\n").includes(part), part)
+})
+
+test("ANTHROPIC_LOG=debug does not print the conversation from the second check", async () => {
+  process.env.ANTHROPIC_LOG = "debug"
+  const printed: string[] = []
+  for (const level of ["debug", "info", "log", "warn", "error"] as const) {
+    mock.method(console, level, (...args: unknown[]) => void printed.push(inspect(args, { depth: null })))
+  }
+  const client = new Anthropic({ apiKey: "test-anthropic", maxRetries: 0 })
+  // The same client does print it on an ordinary call, so the silence below means something
+  await client.messages.create({ model: "claude-haiku-4-5", max_tokens: 1, messages: [{ role: "user", content: "對照用的句子" }] })
+  assert.ok(printed.join("\n").includes("對照用的句子"))
+
+  printed.length = 0
+  const input = { previous: ["客戶前一句"], message: "客戶這一句", reply: "客服回覆" }
+  for (const respond of [verdict(false), ...failures.map(([, fail]) => fail)]) {
+    check = respond
+    await judgeReply(() => client, input)
+  }
+  assert.deepEqual(printed, [])
 })
