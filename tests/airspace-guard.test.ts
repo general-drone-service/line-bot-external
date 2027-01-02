@@ -5,12 +5,13 @@ import { afterEach, beforeEach, test } from "node:test"
 import { POST as webhook } from "@/app/api/webhook/route"
 import { AIRSPACE_REPLY, asksAirspace, guardFlyableClaim } from "@/lib/airspace/guard"
 import { setBotDbsForTest, type BotDb, type NewChatRow } from "@/lib/botdb"
-import { AIRSPACE, CONCLUSIONS, GENERAL, MIXED, ORDINARY_REPLIES } from "./helpers/airspace-cases"
+import { AIRSPACE, CONCLUSIONS, GENERAL, MIXED, ORDINARY_REPLIES, REVIEW_LEAKS } from "./helpers/airspace-cases"
 
 const SECRET = "test-channel-secret"
 const REPLY = "https://api.line.me/v2/bot/message/reply"
 const ANTHROPIC = "https://api.anthropic.com/v1/messages"
 const ALERT = "https://manager-line.example.workers.dev/alert"
+const IMAGE = "https://api-data.line.me/v2/bot/message/img1/content"
 const savedEnv = { ...process.env }
 
 let aiText = "您好"
@@ -22,6 +23,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
   if (url === REPLY) return Response.json({})
   if (url === ALERT) return Response.json({}, { status: alertStatus })
+  if (url === IMAGE) return new Response("jpeg")
   if (url === ANTHROPIC)
     return Response.json({
       id: "msg_1", type: "message", role: "assistant", model: "claude-haiku-4-5-20251001",
@@ -154,6 +156,33 @@ for (const text of CONCLUSIONS) {
   })
 }
 
+for (const text of ["這棟大樓可以飛喔", "不用申請就能作業喔", "[AIRSPACE]", "這需要由專人確認，我們會再回覆您。[QUICK_REPLY:我想報價]", "外牆有點髒。[QUICK_REPLY:我想報價,這裡可以飛嗎]", ...REVIEW_LEAKS]) {
+  test(`a photo reply about flying becomes the fixed reply and alerts staff: ${text}`, async () => {
+    aiText = text
+    await send({ type: "image", id: "img1" })
+    assert.deepEqual(replies(), [AIRSPACE_REPLY])
+    assert.equal(to(REPLY)[0].messages[0].quickReply, undefined)
+    assert.equal(rows.at(-1)!.content, AIRSPACE_REPLY)
+    assert.equal(to(ALERT).length, 1)
+    assert.match(to(ALERT)[0].title, /客戶問能不能飛/)
+    assert.ok(!pauses.has("U1"), "customer must not be paused")
+  })
+}
+
+test("an ordinary photo reply keeps its buttons and does not use up the airspace alert", async () => {
+  aiText = "外牆有些污漬，請專人確認清洗方式後回覆您。[QUICK_REPLY:我想報價,預約勘查]"
+  await send({ type: "image", id: "img1" })
+  assert.deepEqual(replies(), ["外牆有些污漬，請專人確認清洗方式後回覆您。"])
+  assert.equal(to(REPLY)[0].messages[0].quickReply.items.length, 2)
+  assert.equal(to(ALERT).length, 0)
+  await say("這裡能不能飛？")
+  assert.equal(to(ALERT).length, 1)
+})
+
+test("after an airspace question, buttons do not hide a bare yes, and drone work stays blocked", () => {
+  for (const t of ["可以喔[QUICK_REPLY:我想報價,預約勘查]", "可以的，沒問題\n[QUICK_REPLY:預約勘查]", "無人機可以施工"]) assert.equal(guardFlyableClaim(t, after), AIRSPACE_REPLY, t)
+})
+
 test("a permit answer about something else passes only when nobody mentioned flying", () => {
   const answer = "管委會那邊需要先申請。"
   assert.equal(guardFlyableClaim(answer, [], "搭鷹架要注意什麼"), answer)
@@ -185,8 +214,8 @@ test("every traditional character in the guard's word lists has a simplified for
   for (let row = 0xb0; row <= 0xf7; row++) for (let cell = 0xa1; cell <= 0xfe; cell++) gb2312.add(new TextDecoder("gbk").decode(Uint8Array.of(row, cell)))
   const used = [...new Set(wordSource.match(/\p{Script=Han}/gu))]
   assert.ok(used.length > 200, "word lists not found in guard.ts")
-  // GB2312 also holds these two, although simplified text writes 应征 and 回复
-  const traditional = used.filter((c) => !gb2312.has(c) || "徵覆".includes(c))
+  // Traditional forms GB2312 holds as well: every one OpenCC t2s changes, plus 覆 (回复)
+  const traditional = used.filter((c) => !gb2312.has(c) || "乾菸薹捱摺吒後徵夥甯榘於麴醣麽覆".includes(c))
   assert.deepEqual(traditional.filter((c) => !simplifiedOf.has(c)), [])
 })
 

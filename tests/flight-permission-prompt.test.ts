@@ -15,7 +15,7 @@ test("the chat prompt hands every can-we-fly or permit question to a person", ()
 test("the photo prompt gives no flight conclusion either", () => {
   const rule = read("src/lib/ai/image.ts").split("\n").find((l) => l.includes("能不能飛"))
   assert.ok(rule, "missing flight rule")
-  assert.match(rule, /不要說.*要不要申請.*用文字再問一次，由專人確認/)
+  assert.match(rule, /不要說.*要不要申請.*照片裡.*只輸出 \[AIRSPACE\]/)
 })
 
 test("knowledge files state no flight or airspace conclusion", () => {
