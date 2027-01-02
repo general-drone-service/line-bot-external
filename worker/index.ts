@@ -1,4 +1,5 @@
 import handler from "vinext/server/fetch-handler"
+import { describeError } from "../src/lib/errors"
 import { flushCrmOutbox } from "../src/lib/tracking/crm-push"
 
 interface ScheduledContext {
@@ -9,6 +10,6 @@ interface ScheduledContext {
 export default {
   fetch: handler.fetch,
   scheduled(_controller: unknown, _env: unknown, ctx: ScheduledContext) {
-    ctx.waitUntil(flushCrmOutbox().catch((err) => console.error("CRM outbox flush failed:", err)))
+    ctx.waitUntil(flushCrmOutbox().catch((err) => console.error("CRM outbox flush failed:", describeError(err))))
   },
 }

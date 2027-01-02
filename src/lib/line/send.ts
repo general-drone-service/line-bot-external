@@ -26,8 +26,9 @@ async function callLineApi(endpoint: string, body: Record<string, unknown>, retr
   // A retried push that LINE already accepted: the message was delivered by the earlier attempt
   if (retryKey && res.status === 409 && res.headers.get("x-line-accepted-request-id")) return
   if (!res.ok) {
-    const text = await res.text()
-    console.error(`LINE API ${endpoint} failed:`, res.status, text)
+    // Read but not logged: LINE's error text may quote the message we sent
+    await res.text()
+    console.error(`LINE API ${endpoint} failed:`, res.status)
     // Surface to the webhook so a failed send is not acknowledged to LINE as success
     throw new LineApiError(endpoint, res.status)
   }

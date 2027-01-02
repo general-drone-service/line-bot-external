@@ -76,7 +76,7 @@ export async function handleWebhookRequest(
   try {
     await store.recordEvents(accountId, body.events)
   } catch (err) {
-    console.error("LINE webhook: failed to record events", err)
+    console.error("LINE webhook: failed to record events", describeError(err))
     return NextResponse.json({ error: "Tracking unavailable" }, { status: 500 })
   }
 
@@ -134,7 +134,7 @@ async function trackEvent(store: TrackingStore, accountId: string, event: LineEv
     )
     return true
   } catch (err) {
-    console.error("LINE webhook: tracking failed", event.webhookEventId, err)
+    console.error("LINE webhook: tracking failed", event.webhookEventId, describeError(err))
     // Invalid data stays invalid on redelivery; tracking is best-effort next to the reply
     return isTerminalGatewayError(err)
   }
@@ -146,7 +146,7 @@ async function replyToEvent(store: TrackingStore, accountId: string, event: Line
   try {
     attempt = await store.claimReply(accountId, eventId)
   } catch (err) {
-    console.error("LINE webhook: reply claim failed", eventId, err)
+    console.error("LINE webhook: reply claim failed", eventId, describeError(err))
     return false
   }
   // Already handled (or being handled) by an earlier delivery
@@ -172,7 +172,7 @@ async function replyToEvent(store: TrackingStore, accountId: string, event: Line
   try {
     await store.finishReply(accountId, eventId, status)
   } catch (err) {
-    console.error("LINE webhook: failed to store reply status", eventId, status, err)
+    console.error("LINE webhook: failed to store reply status", eventId, status, describeError(err))
     return false
   }
   return ok
