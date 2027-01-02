@@ -31,6 +31,18 @@
 - 通知沒送成功時只有程式 log，同仁看不到。
 - 上班時間 bot 不自動回覆，所以不會回這句，也不會通知。
 
+### 第二道檢查（預設關）
+
+關鍵字認不出每一種說法。`AIRSPACE_SECOND_CHECK` 設成 `on` 後，通過關鍵字的 AI 回覆（文字和照片）送出前，會再問一次模型：這則有沒有替客戶的地點下「能飛、不能飛、要不要申請」的結論（`src/lib/airspace/second-check.ts`）。
+
+- 只會多擋，不會放行關鍵字已經擋下的回覆。客戶直接問能不能飛時，照舊直接回固定句，不經過這道檢查。
+- 送給模型的是這則回覆、客戶這一句和前兩句，不含 LINE userId。
+- 最多等 5 秒，不重試。逾時、失敗或答案格式不對，都換成固定句。
+- 檢查失敗的通知原因寫「自動檢查失敗」，2 小時只通知一次，和「客戶問能不能飛」分開計次（`user_id` 是 `airspace-check-failed:<LINE userId>`）。
+- log 只有 `Airspace second check:` 加上結果、毫秒數、是否逾時和錯誤代碼，沒有對話內容。
+- 照片的內容不會送去檢查，模型只知道客戶傳了照片。
+- 量漏擋和誤擋用 `scripts/airspace-eval-cli.ts`，只送自編句子，只用測試金鑰。
+
 ## 客戶會看到什麼
 
 不論通知有沒有送出，客戶都會被告知**會由專人回覆**，不會出現「轉接失敗」這類讓客戶以為沒人處理的說法。
@@ -51,6 +63,7 @@
 | `MANAGER_LINE_ALERT_URL` | manager-line `/alert` 的完整網址 |
 | `MANAGER_LINE_ALERT_TOKEN` | 值和 manager-line 的 `SUPPORT_ALERT_BEARER` 相同，客服 bot 專用 |
 | `BOT_PAUSE_HOURS` | 選用。請不要設成低於 0.5：manager-line 建議同一位客戶 30 分鐘內只通知一次 |
+| `AIRSPACE_SECOND_CHECK` | 選用。只有 `on` 會打開第二道檢查，其他值都是關。Vercel 和 Worker 要各自設定 |
 
 客服 bot 有自己的 `/alert` 額度，每小時 20 則，不和 CRM 告警共用。`source` 是 `line-bot-handoff`。
 

@@ -7,7 +7,8 @@ import type { LineMessage } from "@/lib/line"
 import { quickReply } from "@/lib/line"
 import { loadHistory, saveMessage } from "./history"
 import type { ChatTurn } from "./history"
-import { AIRSPACE_REPLY, asksAirspace, guardFlyableClaim } from "@/lib/airspace/guard"
+import { AIRSPACE_REPLY, asksAirspace } from "@/lib/airspace/guard"
+import { checkReply } from "@/lib/airspace/second-check"
 import { alertAirspaceQuestion } from "@/lib/airspace/alert"
 
 const QUICK_REPLY_REGEX = /\[QUICK_REPLY:([^\]]+)\]\s*$/
@@ -80,7 +81,7 @@ export async function handleAiChat(replyToken: string, userText: string, turn: C
           textParts.push(block.text)
         }
       }
-      const rawText = guardFlyableClaim(textParts.join(""), history, userText)
+      const { text: rawText, checkFailed } = await checkReply(textParts.join(""), history, userText)
 
       const lineMessages: LineMessage[] = []
 
@@ -93,7 +94,7 @@ export async function handleAiChat(replyToken: string, userText: string, turn: C
         lineMessages.push(msg)
         await saveMessage(turn, "assistant", cleanText)
         // The question got past asksAirspace, but the customer was still promised a person
-        if (cleanText.includes(AIRSPACE_REPLY)) await alertAirspaceQuestion(turn.userId, history, userText)
+        if (cleanText.includes(AIRSPACE_REPLY)) await alertAirspaceQuestion(turn.userId, history, userText, checkFailed)
       }
 
       if (lineMessages.length > 0) {
