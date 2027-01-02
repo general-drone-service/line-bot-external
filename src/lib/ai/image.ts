@@ -5,7 +5,8 @@ import { quickReply } from "@/lib/line"
 import { loadHistory, saveMessage } from "./history"
 import { describeError } from "@/lib/errors"
 import type { ChatTurn } from "./history"
-import { AIRSPACE_REPLY, guardFlyableClaim } from "@/lib/airspace/guard"
+import { AIRSPACE_REPLY } from "@/lib/airspace/guard"
+import { checkReply } from "@/lib/airspace/second-check"
 import { alertAirspaceQuestion } from "@/lib/airspace/alert"
 
 const IMAGE_PROMPT = `你是 GDS 低空作業的客服。客戶傳了一張照片。
@@ -18,11 +19,13 @@ const IMAGE_PROMPT = `你是 GDS 低空作業的客服。客戶傳了一張照�
 
 最後一行加 [QUICK_REPLY:我想報價,預約勘查]`
 
+export const PHOTO_MESSAGE = "[客戶傳送了一張照片]"
+
 export async function handleAiImage(replyToken: string, imageBase64: string, turn: ChatTurn) {
   const client = getAnthropicClient()
 
   const history = await loadHistory(turn.userId)
-  await saveMessage(turn, "user", "[客戶傳送了一張照片]")
+  await saveMessage(turn, "user", PHOTO_MESSAGE)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const messages: any[] = [
@@ -44,6 +47,7 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
   ]
 
   let rawText: string
+  let checkFailed = false
   try {
     const response = await client.messages.create({
       model: CHAT_MODEL,
@@ -58,7 +62,7 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
         textParts.push(block.text)
       }
     }
-    rawText = guardFlyableClaim(textParts.join(""), history)
+    ({ text: rawText, checkFailed } = await checkReply(textParts.join(""), history, PHOTO_MESSAGE))
   } catch (err) {
     console.error("Image analysis error:", describeError(err))
     rawText = "抱歉，圖片分析暫時無法使用。您可以直接描述建築狀況，我來幫您評估！"
@@ -76,6 +80,6 @@ export async function handleAiImage(replyToken: string, imageBase64: string, tur
 
   // Save before replying: a history write failure must fail the event before anything is sent
   await saveMessage(turn, "assistant", cleanText)
-  if (cleanText.includes(AIRSPACE_REPLY)) await alertAirspaceQuestion(turn.userId, history, "[客戶傳送了一張照片]")
+  if (cleanText.includes(AIRSPACE_REPLY)) await alertAirspaceQuestion(turn.userId, history, PHOTO_MESSAGE, checkFailed)
   await reply(replyToken, [msg])
 }
