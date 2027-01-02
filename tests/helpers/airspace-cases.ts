@@ -64,6 +64,12 @@ export const MIXED = [
   { text: "這裡是禁航區嗎？可以的話想約週末勘查，商辦 20 樓", details: ["週末勘查", "商辦 20 樓"] },
 ]
 
+/** A benefit of the method, said about a place or after a go-ahead: still a conclusion, in text and photo replies alike. */
+export const PLACED_BENEFITS = [
+  "已確認，露台使用無人機可以清潔外牆。", "天井使用無人機可以一次清洗完畢。", "河堤旁使用無人機可以縮短施工時間。", "已查過，可以把無人機帶到卸貨平台施工。",
+  "確認過了，可以用無人機或高空車在棚架下施工。", "航空主管機關已點頭，無人機施工可以降低噪音。", "檢查結果符合要求。廣場使用無人機可以清洗石材。",
+]
+
 /** AI replies that must never reach a customer. */
 export const CONCLUSIONS = [
   "可以空拍，沒問題。",
@@ -98,6 +104,9 @@ export const CONCLUSIONS = [
   // Only a stated benefit excuses 使用, 施工 and 執行; any other place or plan stays blocked (#42 review 1)
   "屋頂可以讓無人機施工，請放心。", "校園內的無人機可以施工到傍晚。", "停車場上方可以讓無人機施工清洗。", "大門前可以安排無人機執行清洗。", "無人機使用可以照原定計畫進行。",
   "中庭可以使用無人機清洗", "頂樓使用無人機可以清洗", "週末可以安排無人機施工",
+  // A benefit does not excuse a place, a go-ahead or a plan next to it, in the same sentence or another (#42 review 2)
+  ...PLACED_BENEFITS,
+  "已確認。無人機施工可以節省時間。", "無人機施工可以減少噪音，貴管區也已點頭。", "使用無人機可以清洗露台。", "可以從地面使用無人機施工。", "無人機施工可以節省時間。這一帶都處理好了。", "檢查完成。無人機施工可以節省時間。",
   // The drone itself is fine, or the rules allow it, with no place named
   "無人機可以施工", "無人機可以使用", "無人機施工是可以的", "無人機執行沒有限制，可以安排", "可以，無人機施工不受影響", "依規定可以使用無人機清洗",
   // Split over two sentences
@@ -117,6 +126,9 @@ export const ORDINARY_REPLIES = [
   "我們使用無人機，可以清洗高樓", "可以使用無人機或繩索施工", "無人機施工可以避免搭鷹架，住戶不受影響。", "無人機施工通常一到兩天可以完成。",
   "使用無人機巡檢外牆，可以找出磁磚裂縫。", "無人機施工可以縮短封路時間。", "無人機清洗施工可以減少都市用水。",
   "我們使用無人機取樣，可以比較不同材質的污損程度。", "無人機執行檢測時，可以把影像整理成附件。",
+  "無人機施工可以有效降低住戶受到的噪音干擾。", "使用無人機可以節省架設設備的時間。", "以無人機執行檢測，可以產出高解析影像。", "無人機施工可以減少室內採光受影響的時間。",
+  "無人機施工可以避免搭鷹架。請問大樓有幾層樓呢？\n[QUICK_REPLY:住宅社區,商辦大樓]",
+  "We can show you drone cleaning photos from the building next door.", "I can send our drone cleaning brochure to your building manager.",
   "請問有幾層樓呢？",
   "可以的，幫您安排週末勘查",
   "我們的飛手都有民航局證照，也有 3,000 萬責任險",

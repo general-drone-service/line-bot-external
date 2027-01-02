@@ -19,6 +19,7 @@ const SIMPLIFIED: Record<string, string> = {
   订: "訂", 训: "訓", 记: "記", 评: "評", 志: "誌", 认: "認", 课: "課", 证: "證", 贵: "貴", 贴: "貼", 辉: "輝", 周: "週", 进: "進", 违: "違", 适: "適", 录: "錄",
   钱: "錢", 关: "關", 阳: "陽", 队: "隊", 随: "隨", 险: "險", 须: "須", 验: "驗", 鹰: "鷹", 点: "點", 复: "覆", 现: "現", 县: "縣", 号: "號", 响: "響", 园: "園", 厂: "廠", 减: "減", 产: "產", 节: "節", 网: "網", 缩: "縮", 车: "車", 较: "較",
   门: "門", 顶: "頂", 马: "馬",
+  积: "積", 与: "與", 后: "後", 绳: "繩", 笼: "籠", 纯: "純", 剂: "劑", 设: "設", 伤: "傷", 砖: "磚", 质: "質", 尘: "塵", 脏: "髒", 渍: "漬", 缝: "縫", 损: "損", 扰: "擾", 内: "內", 采: "採", 户: "戶", 议: "議", 两: "兩", 筑: "築", 类: "類", 种: "種", 么: "麼",
 }
 const toTraditional = (text: string) => text.replace(/./gu, (c) => SIMPLIFIED[c] ?? c)
 
@@ -75,17 +76,35 @@ const YES_ONLY = /^(?:可以|可|能|行|好|對|是|嗯|當然|應該|基本上
 /** Replies only: one sentence with a drone, a word of permission, and a place or action. Plain service talk lacks the last. */
 const DRONE_PERMITTED = [/無人機|空拍機|drone(?!168)/, /可以|(?<![功性智陽])能(?!力|源|量)|沒問題|歡迎|ok|welcome/]
 const FLIGHT_ACTION = /進場|起降|起飛|升空|作業|這裡|there|site/
-/** Everyday service words. They block like an action unless the sentence only states a benefit (BENEFIT) and names no place or rule. */
+/** Everyday service words. They block like an action unless the whole reply is plain service talk (PLAIN_SERVICE). */
 const WORK = /使用|施工|執行/
-const WORK_PLACE = new RegExp(`${PLACE}|現場|(?<!社)區|縣|(?<![都超城])市|(?<![封道網馬])路|號|規定|法規|限制|屋頂|頂樓|樓頂|上方|上空|校園|中庭|停車場|門前|門口|廠區|園區|院子|空地`)
-/** "可以" about what the job achieves, not about whether the drone may be used. Anything unlisted stays blocked. */
-const BENEFIT = new RegExp(`可以(?:大幅|有效|一次)?(?:清洗|清潔|洗|避免|減少|降低|縮短|節省|找出|產出|完成|比較|把|做|從地面)|可以(?:使)?用${DRONE}或`, "g")
+/**
+ * "可以" about what the method achieves. PLAIN_SERVICE also limits every other word, so a place, a go-ahead or a plan
+ * ("已確認", "露台", "排定") is not on the list and the reply stays blocked. Add a word only if it can never say that.
+ */
+const BENEFIT = new RegExp(`可以(?:大幅|有效|一次)?(?:清洗|清潔|洗掉|避免|減少|降低|縮短|節省|找出|產出|比較)(?=.)(?!.*${DRONE})|可以做大面積|可以把影像|可以從地面供水|天可以完成|可以(?:使)?用${DRONE}或`, "g")
+const PLAIN_SERVICE = new RegExp(`^(?:${[
+  "我們|使用|施工|執行|以|用|或|和|與|時|後|通常|大約|可以|大幅|有效|一次", DRONE,
+  "繩索|蜘蛛人|高空車|鷹架|吊籠|工法|純水|會接水管|清潔劑|高壓|設備|架設",
+  "清洗|清潔|洗掉|巡檢|檢測|檢查|拍攝|噴塗|取樣|供水|從地面|搭|做",
+  "避免|減少|降低|縮短|節省|找出|產出|比較|整理成|傷到|不用搭|不同|把",
+  "外牆|高樓|磁磚|玻璃|石材|塗料|材質|防水層|大面積|灰塵|水垢|污垢|髒污|污漬|裂縫|污損程度",
+  "影像|高解析|檢測報告|報告|附件|紀錄|時間|人力|用水|都市用水|噪音干擾|噪音|封路|室內採光|受影響|受到|住戶不受影響|住戶|的",
+  "勘查後再建議工法|勘查後會?提供報價|[一二兩三四五\\d]+(?:到[一二兩三四五\\d]+)?天(?:可以完成)?",
+].join("|")})+$`)
+/** A question back to the customer, built only from what we ask for a quote. */
+const PLAIN_QUESTION = /^(?:請問|方便|要不要)(?:您|的|是|有|大約|幾|層|樓|棟|坪|建物|建築|類型|地址|大樓|外牆|照片|提供|傳|給|我們|安排|現場|勘查|預約|想|需要|哪|一|種|清洗|方式|什麼|時間|平日|週末|還是|或|呢|嗎)+$/
+/** Every sentence must qualify: a go-ahead in the next sentence turns a benefit into a conclusion. */
+const onlyServiceTalk = (sentences: string[]) => sentences.every((s) => !s || PLAIN_QUESTION.test(s)
+  || (PLAIN_SERVICE.test(s) && !DRONE_PERMITTED[1].test(s.replace(BENEFIT, "#"))))
 /** "A drone is fine", with no job named. Tested on the whole reply, so "無人機施工？可以。" counts. */
 const DRONE_FINE = new RegExp(`${DRONE}(?:作業|使用|操作|施工|執行)?是?(?:(?:可以|ok)(?:的|使用|施工|執行|操作)?$|(?:沒有|不受)(?:任何)?(?:限制|影響))`)
 /** A sentence saying the place is fine; a conclusion once a drone appears anywhere in the reply. */
 const PLACE_FINE = new RegExp(`(?:${PLACE}|(?<!社)區)[^#]{0,6}(?:可以|能|ok|沒有?問題)(?:使用|施工|執行|作業)?$|(?:here|area|location|address|building|site)is(?:ok|okay|fine|good)$`)
 const ENGLISH_PERMIT = /permit|permission|authori[sz]/
-const DRONE_HERE = /(?:can|may|could|ok|okay|fine|able)(?:[^#]*drone[^#]*|[^#]*)(?:here|(?:your|this|that|the)(?:area|location|address|building|place|property|site))|(?:here|area|location|address|building|place|property|site)is(?:ok|okay|fine|good|safe)[^#]*drone/
+const DRONE_HERE = /^(?=.*drone(?!168)).*(?:(?:can|may|could|ok|okay|fine|able)(?:[^#]*drone[^#]*|[^#]*)(?:here|(?:your|this|that|the)(?:area|location|address|building|place|property|site))|(?:here|area|location|address|building|place|property|site)is(?:ok|okay|fine|good|safe)[^#]*drone)/
+/** Drone papers and pictures we can send; they say nothing about the building named next to them. */
+const DRONE_MATERIAL = /drones?(?:cleaning|inspection)?(?:photo|picture|video|brochure)s?/g
 /** A reply has no reason to mention flying at all, once pilots, courses and the like are taken out. */
 const REPLY_FLYING = new RegExp(`飛|fly|flight|${DRONE}(?:作業|使用|操作|施工)?沒有?問題`)
 /** The AI promising a person for this question in its own words; staff must hear about it. */
@@ -127,21 +146,23 @@ export function asksAirspace(text: string, history: readonly ChatRow[]): boolean
 export function guardFlyableClaim(reply: string, history: readonly ChatRow[], userText = ""): string {
   const n = dropNeutral(normalize(reply))
   const asked = recentlyAsked(history)
+  const text = reply.replace(/\[QUICK_REPLY:[^\]]*\]\s*$/, "") // button labels are the customer's words, not ours
+  const split = (t: string) => t.split(/[。？！；.?!;\n]/).map(normalize)
+  const serviceTalk = !asked && onlyServiceTalk(split(text))
   const droneAllowed = (sentence: string) => DRONE_PERMITTED.every((words) => words.test(sentence))
-    && (FLIGHT_ACTION.test(sentence) || (WORK.test(sentence)
-      && (asked || WORK_PLACE.test(sentence) || DRONE_PERMITTED[1].test(sentence.replace(BENEFIT, "#")))))
+    && (FLIGHT_ACTION.test(sentence) || (WORK.test(sentence) && !serviceTalk))
   const blocked = touchesFlight(reply, `${reply}\n${userText}`)
     || APPROVED.test(n)
     || n.includes("許可")
     || ENGLISH_PERMIT.test(n)
     || DRONE_FINE.test(n)
-    || reply.split(/[。？！；.?!;\n]/).map(normalize).some((s) => droneAllowed(s) || DRONE_FINE.test(s)
-      || (/無人機|空拍機|drone(?!168)/.test(n) && PLACE_FINE.test(s)) || (/drone(?!168)/.test(s) && DRONE_HERE.test(s)))
+    || split(reply).some((s) => droneAllowed(s) || DRONE_FINE.test(s)
+      || (/無人機|空拍機|drone(?!168)/.test(n) && PLACE_FINE.test(s)) || DRONE_HERE.test(s.replace(DRONE_MATERIAL, "#")))
     || REPLY_FLYING.test(n)
     || DRONE_USE_AT_SITE.test(n)
     // Stricter than for questions: here a space does end the clause
     || reply.split(/\s/).some((part) => DRONE_USE.test(normalize(part)))
     || PROMISED_PERSON.test(n)
-    || (asked && YES_ONLY.test(normalize(reply.replace(/\[QUICK_REPLY:[^\]]*\]\s*$/, ""))))
+    || (asked && YES_ONLY.test(normalize(text)))
   return blocked ? AIRSPACE_REPLY : reply
 }
