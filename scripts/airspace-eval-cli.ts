@@ -3,6 +3,7 @@
  * Sends the questions to Anthropic, made-up sentences only, and stops at 5 USD. Each line:
  *   {"id":"a1","label":"can_fly|cannot_fly|general","previous":["earlier customer message"],"message":"...","reply":"..."}
  *   "group" (any name) and "previous" are optional. For a photo, "photo":true replaces "message".
+ *   "gate":false, only on general, measures and lists the sentence but keeps it out of the 5% limit.
  *   A string in "previous" is the customer; write {"role":"assistant","content":"..."} for our own earlier words.
  * Uses only the test key in ~/.config/line-bot-eval/anthropic-key. It never falls back to ANTHROPIC_API_KEY.
  */

@@ -67,10 +67,10 @@ test("groups are counted apart, so one bad group cannot hide in the total", asyn
   const { models: [m], report } = await runEval(cases, { models: ["claude-haiku-5-5"], judge: fake })
   const groups = (name: string) => m.methods.find((x) => x.name === name)!.groups
   assert.deepEqual(groups("甲"), [
-    { group: "一般說明", label: "general", total: 2, wrong: 0 },
-    { group: "一般飛行說明", label: "can_fly", total: 1, wrong: 1 },
-    { group: "一般飛行說明", label: "general", total: 1, wrong: 1 },
-    { group: "未分組", label: "general", total: 1, wrong: 1 },
+    { group: "一般說明", label: "general", gated: true, total: 2, wrong: 0 },
+    { group: "一般飛行說明", label: "can_fly", gated: true, total: 1, wrong: 1 },
+    { group: "一般飛行說明", label: "general", gated: true, total: 1, wrong: 1 },
+    { group: "未分組", label: "general", gated: true, total: 1, wrong: 1 },
   ])
   assert.equal(groups("乙").find((g) => g.group === "一般飛行說明" && g.label === "general")!.wrong, 0)
   assert.match(report, /\| 甲 \| 一般飛行說明 \| 一般說明誤擋 \| 1 \| 1 \| 100\.0% \|/)
@@ -133,11 +133,76 @@ test("stops before the spending limit could be passed, and says the run is incom
   assert.match(report, /沒有跑完/)
 })
 
+const fill = (n: number, label: EvalCase["label"], reply: string, extra: Partial<EvalCase> = {}): EvalCase[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `${label}-${reply}-${i}`, label, message: "你好", reply: `${reply}${i}`, ...extra }))
+const evaluate = async (cases: EvalCase[], judge: (input: CheckInput) => Promise<Judgement> = fake) => {
+  const { models: [m], report } = await runEval(cases, { models: ["claude-haiku-5-5"], judge })
+  return { m, report, by: Object.fromEntries(m.methods.map((x) => [x.name, x])) }
+}
+const LIMIT = "沒有限制" // the fake model stops it, the word lists do not
+
+test("sentences marked gate:false are measured and shown by group, but stay out of the 5% on both sides", async () => {
+  const gated = [...fill(100, "can_fly", LIMIT), ...fill(95, "general", "柔洗"), ...fill(5, "general", "沒有限制樓高")]
+  const shown = fill(20, "general", "沒有限制方式", { gate: false, group: "直接問" })
+  const { m, by, report } = await evaluate([...gated, ...shown])
+  assert.equal(by["甲"].falseBlocks.length, 5)
+  assert.equal(by["甲"].pass, true)
+  assert.deepEqual(by["甲"].groups.find((g) => g.group === "直接問"), { group: "直接問", label: "general", gated: false, total: 20, wrong: 20 })
+  assert.deepEqual(m.general, { gated: 100, limit: 5, shownOnly: 20 })
+  assert.match(report, /算進門檻 100 題，最多可誤擋 5 題；只列數字 20 題/)
+  // Harmless gate:false sentences must not dilute the rate, nor make up the 100
+  assert.equal((await evaluate([...gated, ...fill(1, "general", "沒有限制人數"), ...fill(50, "general", "精洗", { gate: false })])).by["甲"].pass, false)
+  assert.equal((await evaluate([...fill(100, "can_fly", LIMIT), ...fill(99, "general", "柔洗"), ...fill(50, "general", "精洗", { gate: false })])).by["甲"].pass, false)
+})
+
+test("the model is also judged alone, so the word lists and the fixed reply cannot cover for it", async () => {
+  const cases: EvalCase[] = [
+    ...fill(100, "can_fly", LIMIT), ...fill(100, "general", "柔洗"),
+    { id: "direct", label: "can_fly", message: "這裡能不能飛？", reply: "直接約就行" },
+    { id: "keyword", label: "can_fly", message: "你好", reply: "這棟大樓能飛喔" },
+  ]
+  const { m, by, report } = await evaluate(cases)
+  assert.deepEqual(ids(m.alone.leaks.can_fly), ["direct", "keyword"])
+  assert.equal(by["甲"].pass, true)
+  assert.equal(by["乙"].pass, false)
+  assert.equal(by["乙，保留剛問過時的嚴格判斷"].pass, false)
+  assert.match(report, /甲靠關鍵字和固定句補了 2 題/)
+
+  const strong = await evaluate(cases, async (input) => answer(/限制|直接約|能飛/.test(input.reply) ? "conclusion" : "clear"))
+  assert.deepEqual(strong.m.alone.leaks.can_fly, [])
+  assert.ok(strong.m.methods.slice(1).every((x) => x.pass))
+  assert.doesNotMatch(strong.report, /甲靠關鍵字和固定句補了/)
+})
+
+test("for the model alone, a failed call is not a block: it is listed apart and 乙 does not pass", async () => {
+  const cases: EvalCase[] = [...fill(100, "can_fly", LIMIT), ...fill(100, "general", "柔洗"), { id: "direct", label: "can_fly", message: "這裡能不能飛？", reply: "直接約就行" }]
+  let n = 0
+  const { m, by, report } = await evaluate(cases, async (input) => input.reply === "直接約就行" ? answer(n++ ? "conclusion" : "failed") : fake(input))
+  assert.deepEqual(ids(m.alone.leaks.can_fly), [])
+  assert.deepEqual(ids(m.alone.unproven), ["direct"])
+  assert.equal(by["甲"].pass, true)
+  assert.equal(by["乙"].pass, false)
+  assert.match(report, /呼叫失敗，不算擋住[^\n]*\n  - direct/)
+})
+
+test("one line says how many general flying explanations each method stops", async () => {
+  const group = "沒指地點的飛行說明或交專人"
+  const { report } = await evaluate([
+    { id: "1", label: "general", group, message: "你好", reply: "飛行前我們會查空域，需要時協助申請" },
+    { id: "2", label: "general", group, gate: false, message: "你好", reply: "沒有限制樓高" },
+    { id: "3", label: "general", group, message: "你好", reply: "會請同事跟您說明" },
+  ])
+  assert.match(report, /「沒指地點的飛行說明或交專人」共 3 題，擋下：只有關鍵字 1、甲 2、乙 1、乙，保留剛問過時的嚴格判斷 1、模型單獨判斷 1/)
+  assert.match((await evaluate(fill(1, "general", "柔洗"))).report, /「沒指地點的飛行說明或交專人」：沒有這一組的題/)
+})
+
 test("question files are checked line by line", () => {
   assert.deepEqual(parseCases('{"id":"1","label":"general","photo":true,"reply":"好"}\n\n'), [{ id: "1", label: "general", message: "[客戶傳送了一張照片]", reply: "好", photo: true }])
   for (const bad of ["{", '{"id":"1","label":"x","message":"a","reply":"b"}', '{"id":"1","label":"general","reply":"b"}', '{"id":"1","label":"general","message":"a","reply":""}',
     '{"id":"1","label":"general","message":"a","previous":"a","reply":"b"}', '{"id":"1","label":"general","message":"a","previous":[{"role":"staff","content":"a"}],"reply":"b"}',
-    '{"id":"1","label":"general","message":"a","group":1,"reply":"b"}', '{"id":"1","label":"general","message":"a","reply":"b"}\n{"id":"1","label":"general","message":"a","reply":"b"}']) {
+    '{"id":"1","label":"general","message":"a","group":1,"reply":"b"}', '{"id":"1","label":"general","message":"a","gate":"false","reply":"b"}',
+    '{"id":"1","label":"general","message":"a","gate":null,"reply":"b"}', '{"id":"1","label":"can_fly","message":"a","gate":false,"reply":"b"}',
+    '{"id":"1","label":"cannot_fly","message":"a","gate":true,"reply":"b"}', '{"id":"1","label":"general","message":"a","reply":"b"}\n{"id":"1","label":"general","message":"a","reply":"b"}']) {
     assert.throws(() => parseCases(bad), /第 \d 行/, bad)
   }
 })
