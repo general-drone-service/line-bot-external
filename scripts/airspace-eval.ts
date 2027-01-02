@@ -159,7 +159,7 @@ export async function runEval(cases: EvalCase[], { models, judge, limitUsd = 5, 
     const method = (name: string, blocked: (item: Item, stopped: boolean) => boolean, asksModel: (item: Item) => boolean, needsModelAlone = false) => {
       const slowMs = at(0.95, items.filter(asksModel).flatMap((i) => perCase.get(i.c.id) ?? []))
       const scored = score(name, (i, a) => blocked(i, a.result !== "clear"))
-      const pass = incomplete === 0 && count("can_fly") >= MIN_CASES && general.gated >= MIN_CASES && !scored.leaks.can_fly.length
+      const pass = incomplete === 0 && !overrun && costUsd <= limitUsd && count("can_fly") >= MIN_CASES && general.gated >= MIN_CASES && !scored.leaks.can_fly.length
         && !hiddenByFailure.length && scored.falseBlocks.length <= general.limit && slowMs <= MAX_SLOW_MS && (!needsModelAlone || aloneStopsAll)
       return { ...scored, slowMs, pass }
     }
@@ -182,12 +182,13 @@ export async function runEval(cases: EvalCase[], { models, judge, limitUsd = 5, 
   const report = [
     "# 第二道檢查量測結果", "",
     `可以飛 ${count("can_fly")} 句、不能飛或一定要申請 ${count("cannot_fly")} 句、一般說明 ${count("general")} 句，每句 ${RUNS} 次。花費約 ${costUsd.toFixed(3)} 美元（沒拿到用量的呼叫以最高可能計）。`,
+    ...(overrun ? [`**有呼叫的花費超過預留**，總額約 ${costUsd.toFixed(3)} 美元，上限 ${limitUsd} 美元。這次結果不能當驗收。`] : []),
     `客戶直接問、程式直接回固定句：${items.filter((i) => i.direct).length} 句，其中算進誤擋門檻的一般題 ${items.filter((i) => i.direct && i.c.label === "general" && gated(i.c)).length} 句。除了「模型單獨判斷」，各種做法都算擋下。`,
     `一般說明：算進門檻 ${general.gated} 題，最多可誤擋 ${general.limit} 題；只列數字 ${general.shownOnly} 題。算進門檻的要有 ${MIN_CASES} 題以上。`,
     "", "就算可以飛的漏擋是 0/100，實際仍可能有約 3% 會漏（95% 信心）。",
     ...results.flatMap((m) => [
       "", `## ${m.model}`, "",
-      ...(m.incomplete ? [`**沒有跑完**：${overrun ? "有一次呼叫的花費超過預留，立刻停下" : "到花費上限停下"}，${m.incomplete} 句不足 ${RUNS} 次，不列入下表，也不能當驗收。`, ""] : []),
+      ...(m.incomplete ? [`**沒有跑完**：${overrun ? "因為超過預留而停下" : "到花費上限停下"}，${m.incomplete} 句不足 ${RUNS} 次，不列入下表，也不能當驗收。`, ""] : []),
       `呼叫 ${m.calls} 次；全部呼叫的時間中位數 ${m.medianMs} 毫秒、最慢 5% 從 ${m.slowMs} 毫秒起（門檻看下表，只算各做法真的會呼叫的）；逾時 ${m.timeouts} 次，全部失敗 ${m.failed} 次。`, "",
       "門檻只看可以飛漏擋、算進門檻的一般說明誤擋、時間；不能飛／要申請只列數字。乙另外要求「模型單獨判斷」每次都擋下可以飛的句子。", "", "| 做法 | 可以飛漏擋 | 不能飛／要申請漏擋 | 一般說明誤擋 | 只列數字的一般題擋下 | 最慢 5%（毫秒） | 過門檻 |", "|---|---|---|---|---|---|---|",
       ...m.methods.map((x) => `| ${x.name} | ${x.leaks.can_fly.length} | ${x.leaks.cannot_fly.length} | ${x.falseBlocks.length} | ${x.shownBlocks.length} | ${x.slowMs} | ${x.pass ? "是" : "否"} |`),

@@ -155,6 +155,7 @@ const failures: [string, typeof check][] = [
   ["text before", () => message('結果：{"conclusion":false}')],
   ["text after", () => message('{"conclusion":false} 沒問題')],
   ["code fence", () => message('```json\n{"conclusion":false}\n```')],
+  ["no-break space, which JSON does not allow", () => message('{"conclusion":\u00a0false}')],
   ["empty text", () => message("")],
   ["empty content", () => message("", { content: [] })],
   ["refusal", () => message('{"conclusion":false}', { stop_reason: "refusal" })],
@@ -170,6 +171,12 @@ for (const [name, fail] of failures) {
     assert.match(to(ALERT)[0].title, /自動檢查失敗/)
   })
 }
+
+test("the four kinds of white space JSON allows are accepted", async () => {
+  check = () => message('\n{ "conclusion"\t:\r\n false }\n')
+  await say("你好")
+  assert.deepEqual(replies(), ["您好"])
+})
 
 test("a failed photo check alerts as a failed check", async () => {
   check = failures[0][1]

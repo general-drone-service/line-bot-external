@@ -215,7 +215,20 @@ test("the limit counts cached tokens, and the run stops as soon as one call cost
   const { costUsd, models: [m], report } = await run(async () => cached, { concurrency: 1 })
   assert.ok(Math.abs(costUsd - 2.1) < 1e-9, String(costUsd)) // 2x input to write, 0.1x to read, on Haiku 4.5
   assert.equal(m.calls, 1)
-  assert.match(report, /超過預留/)
+  assert.match(report, /花費超過預留/)
+})
+
+test("an overrun on the very last calls still fails the gate and is reported", async () => {
+  const cases = [...fill(100, "can_fly", LIMIT), ...fill(100, "general", "柔洗")]
+  let n = 0
+  const { models: [m], costUsd, report } = await runEval(cases, { models: ["claude-haiku-5-5"], judge: async (i) => {
+    const a = await fake(i)
+    return ++n === 600 ? { ...a, usage: usage(60_000_000, 50) } : a // 6 USD
+  } })
+  assert.equal(m.incomplete, 0)
+  assert.ok(costUsd > 5)
+  assert.ok(m.methods.every((x) => !x.pass))
+  assert.match(report, /花費超過預留/)
 })
 
 test("cannot_fly is reported in numbers only", async () => {

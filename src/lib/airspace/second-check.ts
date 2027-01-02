@@ -66,7 +66,7 @@ export async function judgeReply(getClient: () => Anthropic, input: CheckInput, 
     usage = response.usage
     if (response.stop_reason !== "end_turn") return done("failed")
     // The whole answer must be this one field. JSON.parse would let extra fields through and keep the last of two
-    const answer = /^\s*\{\s*"conclusion"\s*:\s*(true|false)\s*\}\s*$/.exec(
+    const answer = /^[ \t\n\r]*\{[ \t\n\r]*"conclusion"[ \t\n\r]*:[ \t\n\r]*(true|false)[ \t\n\r]*\}[ \t\n\r]*$/.exec(
       response.content.map((block) => (block.type === "text" ? block.text : "")).join(""))
     if (!answer) return done("failed")
     return done(answer[1] === "true" ? "conclusion" : "clear")
