@@ -1,5 +1,6 @@
 import { getChannelAccessToken } from "@/lib/line"
 import { drone168SignedHeaders } from "@/lib/botdb/gateway"
+import { describeError } from "@/lib/errors"
 import { crmOutboxStore, type CrmOutboxRow, type CrmOutboxStore } from "./store"
 
 // Worst case per row: profile 5s + claim RPC 5s + ingest 8s + finish RPC 5s = 23s (RPCs time out
@@ -58,8 +59,10 @@ async function pushRow(row: CrmOutboxRow, displayName: string | null, url: strin
       signal: AbortSignal.timeout(INGEST_TIMEOUT_MS),
     })
     if (res.ok) return { ok: true, retryable: false }
+    console.error("CRM outbox: push failed", row.event_id, res.status)
     return { ok: false, retryable: isRetryable(res.status), error: `HTTP ${res.status}` }
   } catch (err) {
+    console.error("CRM outbox: push failed", row.event_id, describeError(err))
     return { ok: false, retryable: true, error: err instanceof Error ? err.message : String(err) }
   }
 }
@@ -90,12 +93,11 @@ export async function flushCrmOutbox(store: CrmOutboxStore = crmOutboxStore, now
       await store.finishCrm(row.event_id, row.lease_token, result, MAX_ATTEMPTS)
     } catch (err) {
       // The lease expires and the row is retried; CRM dedupes on botEventRef
-      console.error("CRM outbox: failed to store result", row.event_id, err)
+      console.error("CRM outbox: failed to store result", row.event_id, describeError(err))
     }
     if (result.ok) summary.sent++
     else if (result.retryable) summary.retry++
     else summary.failed++
-    if (!result.ok) console.error("CRM outbox: push failed", row.event_id, result.error)
   }
   return summary
 }

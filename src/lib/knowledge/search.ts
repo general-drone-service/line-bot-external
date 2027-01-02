@@ -1,4 +1,5 @@
 import { botDbs } from "@/lib/botdb"
+import { describeError } from "@/lib/errors"
 import { embedQuery } from "./embed"
 
 export interface KnowledgeChunk {
@@ -17,7 +18,7 @@ export async function searchKnowledge(
   try {
     return (await botDbs().primary.matchKnowledge(embedding, topK, threshold)) as KnowledgeChunk[]
   } catch (err) {
-    console.error("Knowledge search error:", (err as Error).message)
+    console.error("Knowledge search error:", describeError(err))
     return []
   }
 }

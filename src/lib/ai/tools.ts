@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk"
+import { describeError } from "@/lib/errors"
 import { searchKnowledge } from "@/lib/knowledge"
 import { requestHumanHandoff } from "@/lib/services/notify"
 import { pauseBot } from "@/lib/services/bot-pause"
@@ -77,7 +78,7 @@ export async function executeTool(
         try {
           await pauseBot(userId)
         } catch (err) {
-          console.error("request_human: failed to pause bot", err)
+          console.error("request_human: failed to pause bot", describeError(err))
           return {
             tool_use_id: toolUseId,
             content: HANDOFF_UNSENT,

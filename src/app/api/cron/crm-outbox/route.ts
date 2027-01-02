@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { describeError } from "@/lib/errors"
 import { rejectUnlessBearer } from "@/lib/services/bearer-auth"
 import { flushCrmOutbox } from "@/lib/tracking/crm-push"
 
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await flushCrmOutbox())
   } catch (err) {
-    console.error("CRM outbox flush failed:", err)
+    console.error("CRM outbox flush failed:", describeError(err))
     return NextResponse.json({ error: "Flush failed" }, { status: 500 })
   }
 }

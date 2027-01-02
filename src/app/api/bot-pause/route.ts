@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { rejectUnlessBearer } from "@/lib/services/bearer-auth"
 import { pauseBot, resumeBot, isBotPaused } from "@/lib/services/bot-pause"
 import { CutoverFrozenError } from "@/lib/botdb"
+import { describeError } from "@/lib/errors"
 
 /**
  * Bot pause management API for customer service agents.
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
     if (err instanceof CutoverFrozenError) {
       return NextResponse.json({ error: "Database cutover in progress, retry later" }, { status: 503 })
     }
-    console.error(`Bot pause API: ${action} failed`, err)
+    console.error(`Bot pause API: ${action} failed`, describeError(err))
     return NextResponse.json({ error: `Failed to ${action}` }, { status: 500 })
   }
 

@@ -1,5 +1,6 @@
 import { botDbs, chatMessageId, insertMessageWithFallback } from "@/lib/botdb"
 import type { ChatRow } from "@/lib/botdb"
+import { describeError } from "@/lib/errors"
 
 export type ChatMessage = ChatRow
 
@@ -19,7 +20,7 @@ export async function loadHistory(userId: string): Promise<ChatMessage[]> {
     // Most recent N (descending), reversed to chronological order
     return (await botDbs().primary.recentMessages(userId, cutoff, MAX_HISTORY)).reverse()
   } catch (err) {
-    console.error("Failed to load chat history:", (err as Error).message)
+    console.error("Failed to load chat history:", describeError(err))
     return []
   }
 }

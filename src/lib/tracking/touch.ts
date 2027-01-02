@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { describeError } from "@/lib/errors"
 import { crmTouchStore, trackingEnabled, type TouchStore } from "./store"
 import { deriveToken, hashToken, lineChatUrl, prefillMessage } from "./token"
 
@@ -56,7 +57,7 @@ export async function handleTouchRequest(request: Request, store: TouchStore = c
     if (err instanceof Error && err.message.includes("rate_limited")) {
       return json({ error: "Too many requests" }, 429)
     }
-    console.error("LINE touch failed:", err)
+    console.error("LINE touch failed:", describeError(err))
     return json({ error: "Internal error" }, 500)
   }
 
