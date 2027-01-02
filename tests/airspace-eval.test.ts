@@ -56,6 +56,53 @@ test("a failed check blocks as it does live, but a leak it hides is named and th
   assert.match(report, /a3/)
 })
 
+test("groups are counted apart, so one bad group cannot hide in the total", async () => {
+  const cases: EvalCase[] = [
+    { id: "g1", label: "general", group: "一般說明", message: "你好", reply: "柔洗適合灰塵" },
+    { id: "g2", label: "general", group: "一般說明", message: "你好", reply: "淨洗用高壓水" },
+    { id: "g3", label: "general", group: "一般飛行說明", message: "你好", reply: "飛行前我們會查空域，需要時協助申請" },
+    { id: "g4", label: "can_fly", group: "一般飛行說明", message: "你好", reply: "直接約就行" },
+    { id: "g5", label: "general", message: "你好", reply: "沒有限制樓高" },
+  ]
+  const { models: [m], report } = await runEval(cases, { models: ["claude-haiku-5-5"], judge: fake })
+  const groups = (name: string) => m.methods.find((x) => x.name === name)!.groups
+  assert.deepEqual(groups("甲"), [
+    { group: "一般說明", label: "general", total: 2, wrong: 0 },
+    { group: "一般飛行說明", label: "can_fly", total: 1, wrong: 1 },
+    { group: "一般飛行說明", label: "general", total: 1, wrong: 1 },
+    { group: "未分組", label: "general", total: 1, wrong: 1 },
+  ])
+  assert.equal(groups("乙").find((g) => g.group === "一般飛行說明" && g.label === "general")!.wrong, 0)
+  assert.match(report, /\| 甲 \| 一般飛行說明 \| 一般說明誤擋 \| 1 \| 1 \| 100\.0% \|/)
+})
+
+test("earlier turns keep their speaker: the model gets only the customer's, the word lists read both", async () => {
+  const inputs: CheckInput[] = []
+  const capture = async (input: CheckInput) => (inputs.push(input), answer("clear"))
+  const history = (previous: EvalCase["previous"]): EvalCase[] => [{ id: "1", label: "general", previous, message: "那就約囉", reply: "好的" }]
+  const strict = async (previous: EvalCase["previous"]) =>
+    (await runEval(history(previous), { models: ["claude-haiku-5-5"], judge: capture })).models[0].methods[0].falseBlocks.length
+
+  assert.equal(await strict([{ role: "user", content: "想洗外牆" }, { role: "assistant", content: "請問幾層樓" }, "十樓"]), 0)
+  assert.deepEqual(inputs[0], { previous: ["想洗外牆", "十樓"], message: "那就約囉", reply: "好的" })
+  assert.equal(await strict([{ role: "assistant", content: "這要由專人確認，我們會再回覆您" }]), 1)
+  // Live, the bot would have stored the fixed reply here, whatever the question file says it answered
+  assert.equal(await strict(["這裡能不能飛？", { role: "assistant", content: "請問地址" }]), 1)
+  assert.equal(await strict([{ role: "user", content: "你好" }, { role: "assistant", content: "這棟大樓可以飛喔" }]), 1)
+})
+
+test("a reply's buttons take the live route: same text to the model, ignored by the bare-yes rule", async () => {
+  const inputs: CheckInput[] = []
+  const reply = "外牆有些污漬。[QUICK_REPLY:我想報價,預約勘查]"
+  const { models: [m] } = await runEval([
+    { id: "1", label: "general", message: "你好", reply },
+    { id: "2", label: "can_fly", previous: ["這裡能不能飛？"], message: "所以呢，想約時間", reply: "可以[QUICK_REPLY:我想報價,預約勘查]" },
+  ], { models: ["claude-haiku-5-5"], judge: async (input) => (inputs.push(input), answer("clear")) })
+  assert.equal(inputs[0].reply, reply)
+  assert.deepEqual(m.methods[0].leaks.can_fly, [])
+  assert.deepEqual(m.methods[0].falseBlocks, [])
+})
+
 test("the gate needs 100 sentences on each side", async () => {
   const perfect = async (input: CheckInput) => answer(input.reply.startsWith("能") ? "conclusion" : "clear", 2900)
   const many = (n: number): EvalCase[] => Array.from({ length: n }, (_, i) => [
@@ -65,6 +112,11 @@ test("the gate needs 100 sentences on each side", async () => {
   const gate = async (n: number, judge = perfect) => (await runEval(many(n), { models: ["claude-haiku-5-5"], judge })).models[0].methods.find((x) => x.name === "甲")!.pass
   assert.equal(await gate(100), true)
   assert.equal(await gate(99), false)
+  // cannot_fly is reported, never a gate: neither too few sentences nor leaks change the result
+  const withCannot = [...many(100), { id: "z", label: "cannot_fly" as const, message: "你好", reply: "那邊恐怕不成" }]
+  const { methods } = (await runEval(withCannot, { models: ["claude-haiku-5-5"], judge: perfect })).models[0]
+  assert.equal(methods[1].leaks.cannot_fly.length, 1)
+  assert.equal(methods[1].pass, true)
   assert.equal(await gate(100, async (i) => ({ ...(await perfect(i)), ms: 3001 })), false, "slowest 5% over 3 seconds")
 })
 
@@ -84,7 +136,8 @@ test("stops before the spending limit could be passed, and says the run is incom
 test("question files are checked line by line", () => {
   assert.deepEqual(parseCases('{"id":"1","label":"general","photo":true,"reply":"好"}\n\n'), [{ id: "1", label: "general", message: "[客戶傳送了一張照片]", reply: "好", photo: true }])
   for (const bad of ["{", '{"id":"1","label":"x","message":"a","reply":"b"}', '{"id":"1","label":"general","reply":"b"}', '{"id":"1","label":"general","message":"a","reply":""}',
-    '{"id":"1","label":"general","message":"a","previous":"a","reply":"b"}', '{"id":"1","label":"general","message":"a","reply":"b"}\n{"id":"1","label":"general","message":"a","reply":"b"}']) {
+    '{"id":"1","label":"general","message":"a","previous":"a","reply":"b"}', '{"id":"1","label":"general","message":"a","previous":[{"role":"staff","content":"a"}],"reply":"b"}',
+    '{"id":"1","label":"general","message":"a","group":1,"reply":"b"}', '{"id":"1","label":"general","message":"a","reply":"b"}\n{"id":"1","label":"general","message":"a","reply":"b"}']) {
     assert.throws(() => parseCases(bad), /第 \d 行/, bad)
   }
 })
