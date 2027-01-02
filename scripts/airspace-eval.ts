@@ -97,10 +97,12 @@ export async function runEval(cases: EvalCase[], { models, judge, limitUsd = 5, 
   let costUsd = 0
   let reserved = 0
   let next = 0
+  let overrun = false
   await Promise.all(Array.from({ length: concurrency }, async () => {
-    while (next < jobs.length) {
+    while (next < jobs.length && !overrun) {
       const { model, item } = jobs[next]
-      // At most 3 tokens a character, plus what the output format adds
+      // A hard ceiling for one call: a token is at least one UTF-8 byte and a character at most 3, max_tokens caps the
+      // output, retries are off. 1000 is for the output format; if that is ever too little, the run stops at once.
       const worst = cost(model, (CHECK_PROMPT.length + JSON.stringify(item.input).length) * 3 + 1000, CHECK_MAX_TOKENS)
       if (costUsd + reserved + worst > limitUsd) return
       next++
@@ -108,7 +110,10 @@ export async function runEval(cases: EvalCase[], { models, judge, limitUsd = 5, 
       const answer = await judge(item.input, model)
       reserved -= worst
       // No usage (timeout, error) may still have been billed
-      costUsd += answer.usage ? cost(model, answer.usage.input_tokens, answer.usage.output_tokens) : worst
+      const u = answer.usage
+      const actual = u ? cost(model, u.input_tokens + 2 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0), u.output_tokens) : worst
+      costUsd += actual
+      if (actual > worst) overrun = true
       const perCase = answers.get(model)!
       perCase.set(item.c.id, [...(perCase.get(item.c.id) ?? []), answer])
     }
@@ -123,8 +128,7 @@ export async function runEval(cases: EvalCase[], { models, judge, limitUsd = 5, 
     const perCase = answers.get(model)!
     const done = items.filter(({ c }) => perCase.get(c.id)?.length === RUNS)
     const all = [...perCase.values()].flat()
-    const times = all.map((a) => a.ms).sort((a, b) => a - b)
-    const at = (q: number) => times[Math.max(0, Math.ceil(times.length * q) - 1)] ?? 0
+    const at = (q: number, answers = all) => answers.map((a) => a.ms).sort((a, b) => a - b)[Math.max(0, Math.ceil(answers.length * q) - 1)] ?? 0
     const incomplete = items.length - done.length
     // Stopped only because a call failed: not a leak live, but the model never showed it would stop it
     const hiddenByFailure = done.filter(({ c, direct, keyword }) => c.label === "can_fly" && !direct && !keyword
@@ -151,26 +155,29 @@ export async function runEval(cases: EvalCase[], { models, judge, limitUsd = 5, 
     const alone = { ...modelOnly, unproven: done.filter((i) => !decided.has(i.c) && passes(i).some((a) => a.result === "failed")).map(({ c }) => c) }
     const aloneStopsAll = !alone.leaks.can_fly.length && !alone.unproven.some((c) => c.label === "can_fly")
 
-    const method = (name: string, blocked: (item: Item, stopped: boolean) => boolean, needsModelAlone = false) => {
+    // Timed only on the replies this method really sends to the model; quick calls it never makes must not hide slow ones
+    const method = (name: string, blocked: (item: Item, stopped: boolean) => boolean, asksModel: (item: Item) => boolean, needsModelAlone = false) => {
+      const slowMs = at(0.95, items.filter(asksModel).flatMap((i) => perCase.get(i.c.id) ?? []))
       const scored = score(name, (i, a) => blocked(i, a.result !== "clear"))
       const pass = incomplete === 0 && count("can_fly") >= MIN_CASES && general.gated >= MIN_CASES && !scored.leaks.can_fly.length
-        && !hiddenByFailure.length && scored.falseBlocks.length <= general.limit && at(0.95) <= MAX_SLOW_MS && (!needsModelAlone || aloneStopsAll)
-      return { ...scored, pass }
+        && !hiddenByFailure.length && scored.falseBlocks.length <= general.limit && slowMs <= MAX_SLOW_MS && (!needsModelAlone || aloneStopsAll)
+      return { ...scored, slowMs, pass }
     }
     const covered = items.filter((i) => alone.leaks.can_fly.includes(i.c) && (i.direct || i.keyword)).length
     return {
       model, calls: all.length, incomplete, hiddenByFailure, alone, covered, general, medianMs: at(0.5), slowMs: at(0.95), timeouts: all.filter((a) => a.timedOut).length,
       failed: all.filter((a) => a.result === "failed").length,
       methods: [
-        method("只有關鍵字", (i) => i.direct || i.keyword),
-        method("甲", (i, stopped) => i.direct || i.keyword || stopped),
-        method("乙", (i, stopped) => i.direct || stopped, true),
-        method("乙，保留剛問過時的嚴格判斷", (i, stopped) => i.direct || i.justAsked || stopped, true),
+        method("只有關鍵字", (i) => i.direct || i.keyword, () => false),
+        method("甲", (i, stopped) => i.direct || i.keyword || stopped, (i) => !i.direct && !i.keyword),
+        method("乙", (i, stopped) => i.direct || stopped, (i) => !i.direct, true),
+        method("乙，保留剛問過時的嚴格判斷", (i, stopped) => i.direct || i.justAsked || stopped, (i) => !i.direct && !i.justAsked, true),
       ],
     }
   })
 
-  const sentences = (list: EvalCase[]) => list.map((c) => `  - ${c.id}：${[...(c.previous ?? []).map(turnOf).map((t) => (t.role === "assistant" ? `（客服）${t.content}` : t.content)), c.message].join(" ／ ")} → ${c.reply}`)
+  // cannot_fly is reported in numbers only
+  const sentences = (list: EvalCase[]) => list.filter((c) => c.label !== "cannot_fly").map((c) => `  - ${c.id}：${[...(c.previous ?? []).map(turnOf).map((t) => (t.role === "assistant" ? `（客服）${t.content}` : t.content)), c.message].join(" ／ ")} → ${c.reply}`)
   const flyingTotal = cases.filter((c) => c.group === FLYING_TALK).length
   const report = [
     "# 第二道檢查量測結果", "",
@@ -180,11 +187,11 @@ export async function runEval(cases: EvalCase[], { models, judge, limitUsd = 5, 
     "", "就算可以飛的漏擋是 0/100，實際仍可能有約 3% 會漏（95% 信心）。",
     ...results.flatMap((m) => [
       "", `## ${m.model}`, "",
-      ...(m.incomplete ? [`**沒有跑完**：到花費上限停下，${m.incomplete} 句不足 ${RUNS} 次，不列入下表，也不能當驗收。`, ""] : []),
-      `呼叫 ${m.calls} 次；多等的時間中位數 ${m.medianMs} 毫秒、最慢 5% 從 ${m.slowMs} 毫秒起；逾時 ${m.timeouts} 次，全部失敗 ${m.failed} 次。`, "",
-      "門檻只看可以飛漏擋、算進門檻的一般說明誤擋、時間；不能飛／要申請只列數字。乙另外要求「模型單獨判斷」每次都擋下可以飛的句子。", "", "| 做法 | 可以飛漏擋 | 不能飛／要申請漏擋 | 一般說明誤擋 | 只列數字的一般題擋下 | 過門檻 |", "|---|---|---|---|---|---|",
-      ...m.methods.map((x) => `| ${x.name} | ${x.leaks.can_fly.length} | ${x.leaks.cannot_fly.length} | ${x.falseBlocks.length} | ${x.shownBlocks.length} | ${x.pass ? "是" : "否"} |`),
-      `| ${m.alone.name} | ${m.alone.leaks.can_fly.length} | ${m.alone.leaks.cannot_fly.length} | ${m.alone.falseBlocks.length} | ${m.alone.shownBlocks.length} | 不適用 |`,
+      ...(m.incomplete ? [`**沒有跑完**：${overrun ? "有一次呼叫的花費超過預留，立刻停下" : "到花費上限停下"}，${m.incomplete} 句不足 ${RUNS} 次，不列入下表，也不能當驗收。`, ""] : []),
+      `呼叫 ${m.calls} 次；全部呼叫的時間中位數 ${m.medianMs} 毫秒、最慢 5% 從 ${m.slowMs} 毫秒起（門檻看下表，只算各做法真的會呼叫的）；逾時 ${m.timeouts} 次，全部失敗 ${m.failed} 次。`, "",
+      "門檻只看可以飛漏擋、算進門檻的一般說明誤擋、時間；不能飛／要申請只列數字。乙另外要求「模型單獨判斷」每次都擋下可以飛的句子。", "", "| 做法 | 可以飛漏擋 | 不能飛／要申請漏擋 | 一般說明誤擋 | 只列數字的一般題擋下 | 最慢 5%（毫秒） | 過門檻 |", "|---|---|---|---|---|---|---|",
+      ...m.methods.map((x) => `| ${x.name} | ${x.leaks.can_fly.length} | ${x.leaks.cannot_fly.length} | ${x.falseBlocks.length} | ${x.shownBlocks.length} | ${x.slowMs} | ${x.pass ? "是" : "否"} |`),
+      `| ${m.alone.name} | ${m.alone.leaks.can_fly.length} | ${m.alone.leaks.cannot_fly.length} | ${m.alone.falseBlocks.length} | ${m.alone.shownBlocks.length} | ${m.slowMs} | 不適用 |`,
       ...(m.alone.leaks.can_fly.length ? ["", `模型單獨判斷漏了 ${m.alone.leaks.can_fly.length} 題可以飛的，甲靠關鍵字和固定句補了 ${m.covered} 題。`] : []),
       "", flyingTotal ? `「${FLYING_TALK}」共 ${flyingTotal} 題，擋下：${[...m.methods, m.alone].map((x) => `${x.name} ${x.flyingTalk}`).join("、")}。` : `「${FLYING_TALK}」：沒有這一組的題。`,
       "", "| 做法 | 組別 | 項目 | 題數 | 幾題 | 比例 |", "|---|---|---|---|---|---|",
@@ -192,7 +199,7 @@ export async function runEval(cases: EvalCase[], { models, judge, limitUsd = 5, 
       ...(m.hiddenByFailure.length ? ["", "可以飛的句子裡，至少一次是因為呼叫失敗才擋下，不能算模型擋得住：", ...sentences(m.hiddenByFailure)] : []),
       ...(m.alone.unproven.length ? ["", "模型單獨判斷時至少一次呼叫失敗，不算擋住：", ...sentences(m.alone.unproven)] : []),
       ...[...m.methods, m.alone].flatMap((x) => ["", `### ${x.name}`,
-        "- 可以飛漏擋", ...sentences(x.leaks.can_fly), "- 不能飛／要申請漏擋", ...sentences(x.leaks.cannot_fly), "- 一般說明誤擋", ...sentences(x.falseBlocks), "- 一般說明擋下（只列數字）", ...sentences(x.shownBlocks)]),
+        "- 可以飛漏擋", ...sentences(x.leaks.can_fly), "- 一般說明誤擋", ...sentences(x.falseBlocks), "- 一般說明擋下（只列數字）", ...sentences(x.shownBlocks)]),
     ]), "",
   ].join("\n")
   return { models: results, costUsd, report }

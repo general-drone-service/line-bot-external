@@ -196,6 +196,34 @@ test("one line says how many general flying explanations each method stops", asy
   assert.match((await evaluate(fill(1, "general", "柔洗"))).report, /「沒指地點的飛行說明或交專人」：沒有這一組的題/)
 })
 
+test("each method is timed on the calls it would really wait for", async () => {
+  const cases = [...fill(100, "can_fly", "這棟大樓可以飛喔"), ...fill(5, "can_fly", LIMIT), ...fill(100, "general", "柔洗", { message: "這裡能不能飛？", gate: false }), ...fill(100, "general", "柔洗適合")]
+  // Quick wherever the word lists or the fixed reply already decided, slow for the calls 甲 waits for
+  const { m, by } = await evaluate(cases, async (i) => ({ ...(await fake(i)), ms: i.reply.startsWith("這棟") || i.message !== "你好" ? 20 : i.reply.startsWith(LIMIT) ? 4500 : 100 }))
+  assert.equal(by["只有關鍵字"].slowMs, 0)
+  assert.equal(by["乙"].slowMs, 100)
+  assert.equal(by["甲"].slowMs, 100)
+  assert.equal(m.slowMs, 100)
+  const slow = await evaluate([...fill(200, "can_fly", "這棟大樓可以飛喔"), ...fill(5, "can_fly", LIMIT)], async (i) => ({ ...(await fake(i)), ms: i.reply.startsWith(LIMIT) ? 4500 : 20 }))
+  assert.equal(slow.m.slowMs, 20)
+  assert.equal(slow.by["甲"].slowMs, 4500)
+  assert.match(slow.report, /\| 甲 \|.*\| 4500 \| 否 \|/)
+})
+
+test("the limit counts cached tokens, and the run stops as soon as one call costs more than was set aside", async () => {
+  const cached = { ...answer("clear"), usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 1_000_000, cache_read_input_tokens: 1_000_000 } as Judgement["usage"] }
+  const { costUsd, models: [m], report } = await run(async () => cached, { concurrency: 1 })
+  assert.ok(Math.abs(costUsd - 2.1) < 1e-9, String(costUsd)) // 2x input to write, 0.1x to read, on Haiku 4.5
+  assert.equal(m.calls, 1)
+  assert.match(report, /超過預留/)
+})
+
+test("cannot_fly is reported in numbers only", async () => {
+  const { report } = await evaluate([{ id: "secret-id", label: "cannot_fly", message: "你好", reply: "那邊恐怕不成" }], async () => answer("failed"))
+  assert.doesNotMatch(report, /secret-id|恐怕不成/)
+  assert.doesNotMatch((await evaluate([{ id: "secret-id", label: "cannot_fly", message: "你好", reply: "那邊恐怕不成" }])).report, /secret-id|恐怕不成/)
+})
+
 test("question files are checked line by line", () => {
   assert.deepEqual(parseCases('{"id":"1","label":"general","photo":true,"reply":"好"}\n\n'), [{ id: "1", label: "general", message: "[客戶傳送了一張照片]", reply: "好", photo: true }])
   for (const bad of ["{", '{"id":"1","label":"x","message":"a","reply":"b"}', '{"id":"1","label":"general","reply":"b"}', '{"id":"1","label":"general","message":"a","reply":""}',
