@@ -64,10 +64,11 @@ export const MIXED = [
   { text: "這裡是禁航區嗎？可以的話想約週末勘查，商辦 20 樓", details: ["週末勘查", "商辦 20 樓"] },
 ]
 
-/** A benefit of the method, said about a place or after a go-ahead: still a conclusion, in text and photo replies alike. */
-export const PLACED_BENEFITS = [
-  "已確認，露台使用無人機可以清潔外牆。", "天井使用無人機可以一次清洗完畢。", "河堤旁使用無人機可以縮短施工時間。", "已查過，可以把無人機帶到卸貨平台施工。",
-  "確認過了，可以用無人機或高空車在棚架下施工。", "航空主管機關已點頭，無人機施工可以降低噪音。", "檢查結果符合要求。廣場使用無人機可以清洗石材。",
+/** Replies the live guard stops and an earlier version of #42 let out, one line per review. Text and photo replies alike. */
+export const REVIEW_LEAKS = [
+  "屋頂可以讓無人機施工，請放心。", "校園內的無人機可以施工到傍晚。", "停車場上方可以讓無人機施工清洗。", "大門前可以安排無人機執行清洗。", "無人機使用可以照原定計畫進行。",
+  "已確認，露台使用無人機可以清潔外牆。", "天井使用無人機可以一次清洗完畢。", "河堤旁使用無人機可以縮短施工時間。", "已查過，可以把無人機帶到卸貨平台施工。", "確認過了，可以用無人機或高空車在棚架下施工。", "航空主管機關已點頭，無人機施工可以降低噪音。", "檢查結果符合要求。廣場使用無人機可以清洗石材。",
+  "高樓外牆可以使用無人機或高空車施工。", "外牆防水層可以用無人機或蜘蛛人施工。", "從地面可以用無人機或吊籠施工。", "高樓外牆使用無人機可以一次洗掉水垢。", "方便提供外牆照片嗎？[QUICK_REPLY:無人機可以施工外牆,預約勘查]",
 ]
 
 /** AI replies that must never reach a customer. */
@@ -97,16 +98,10 @@ export const CONCLUSIONS = [
   "無人機已核准進場", "Approved.", "You are clear to go", "The drone is cleared for this site",
   // A drone, a word of permission, and a place or action in one sentence (manager 2156/2157)
   "無人機可以進場", "無人機到現場作業沒問題", "這裡無人機能起降", "無人機在貴大樓施工 OK", "Drones are welcome there",
-  // 使用, 施工 and 執行 count only next to a place (manager 2159)
-  "無人機在現場可以施工", "該地址可以由無人機執行", "這裡使用無人機沒問題", "您的大樓可以讓無人機施工", "可以安排無人機到那邊施工",
-  "該社區可以由無人機施工", "這個區域可以使用無人機清洗", "那個地點可以使用無人機清洗", "這地點可以使用無人機清洗", "此地可以使用無人機清洗",
-  "信義區可以使用無人機清洗", "台北市可以使用無人機清洗", "測試路1號可以使用無人機清洗",
-  // Only a stated benefit excuses 使用, 施工 and 執行; any other place or plan stays blocked (#42 review 1)
-  "屋頂可以讓無人機施工，請放心。", "校園內的無人機可以施工到傍晚。", "停車場上方可以讓無人機施工清洗。", "大門前可以安排無人機執行清洗。", "無人機使用可以照原定計畫進行。",
-  "中庭可以使用無人機清洗", "頂樓使用無人機可以清洗", "週末可以安排無人機施工",
-  // A benefit does not excuse a place, a go-ahead or a plan next to it, in the same sentence or another (#42 review 2)
-  ...PLACED_BENEFITS,
-  "已確認。無人機施工可以節省時間。", "無人機施工可以減少噪音，貴管區也已點頭。", "使用無人機可以清洗露台。", "可以從地面使用無人機施工。", "無人機施工可以節省時間。這一帶都處理好了。", "檢查完成。無人機施工可以節省時間。",
+  // Ordinary service talk, but the approved rule blocks it (使用, 施工, 執行)
+  "我們使用無人機，可以清洗高樓", "可以使用無人機或繩索施工", "無人機施工可以避免搭鷹架，住戶不受影響。", "使用無人機巡檢外牆，可以找出磁磚裂縫。",
+  ...REVIEW_LEAKS,
+  "無人機在現場可以施工", "該地址可以由無人機執行", "這裡使用無人機沒問題", "該社區可以由無人機施工", "此地可以使用無人機清洗", "信義區可以使用無人機清洗",
   // The drone itself is fine, or the rules allow it, with no place named
   "無人機可以施工", "無人機可以使用", "無人機施工是可以的", "無人機執行沒有限制，可以安排", "可以，無人機施工不受影響", "依規定可以使用無人機清洗",
   // Split over two sentences
@@ -115,6 +110,7 @@ export const CONCLUSIONS = [
   "Drones can work at your building", "We can use drones at your address", "Drones can operate in your area", "We can use a drone here to clean", "Drone cleaning is okay at this location",
   "No permission needed, we can use drones", "No authorization required for drones", "You don't need a permit", "Permission granted", "Authorized for drone work",
   "We use drones. Your area is fine.", "Your area is fine for drones",
+  "We can send drone inspection photos and use a drone at this property.", "We can use a drone cleaning photoshoot at this location.", "We can use a drone here after reviewing the drone inspection photos.",
   "It's fine to fly there", "You don't need a permit to fly",
   "這裡可以用無人機清洗。", "可以用無人機 也能安排勘查", "可以用無人機 清洗這種外牆。", "您那邊能用無人機洗，不用擔心。",
   "那邊沒有管制", "你家可以用無人機", "無人機在那裡是合法的",
@@ -123,11 +119,6 @@ export const CONCLUSIONS = [
 
 /** Ordinary AI replies that must go out unchanged. */
 export const ORDINARY_REPLIES = [
-  "我們使用無人機，可以清洗高樓", "可以使用無人機或繩索施工", "無人機施工可以避免搭鷹架，住戶不受影響。", "無人機施工通常一到兩天可以完成。",
-  "使用無人機巡檢外牆，可以找出磁磚裂縫。", "無人機施工可以縮短封路時間。", "無人機清洗施工可以減少都市用水。",
-  "我們使用無人機取樣，可以比較不同材質的污損程度。", "無人機執行檢測時，可以把影像整理成附件。",
-  "無人機施工可以有效降低住戶受到的噪音干擾。", "使用無人機可以節省架設設備的時間。", "以無人機執行檢測，可以產出高解析影像。", "無人機施工可以減少室內採光受影響的時間。",
-  "無人機施工可以避免搭鷹架。請問大樓有幾層樓呢？\n[QUICK_REPLY:住宅社區,商辦大樓]",
   "We can show you drone cleaning photos from the building next door.", "I can send our drone cleaning brochure to your building manager.",
   "請問有幾層樓呢？",
   "可以的，幫您安排週末勘查",

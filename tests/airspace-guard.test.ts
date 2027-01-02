@@ -5,7 +5,7 @@ import { afterEach, beforeEach, test } from "node:test"
 import { POST as webhook } from "@/app/api/webhook/route"
 import { AIRSPACE_REPLY, asksAirspace, guardFlyableClaim } from "@/lib/airspace/guard"
 import { setBotDbsForTest, type BotDb, type NewChatRow } from "@/lib/botdb"
-import { AIRSPACE, CONCLUSIONS, GENERAL, MIXED, ORDINARY_REPLIES, PLACED_BENEFITS } from "./helpers/airspace-cases"
+import { AIRSPACE, CONCLUSIONS, GENERAL, MIXED, ORDINARY_REPLIES, REVIEW_LEAKS } from "./helpers/airspace-cases"
 
 const SECRET = "test-channel-secret"
 const REPLY = "https://api.line.me/v2/bot/message/reply"
@@ -156,7 +156,7 @@ for (const text of CONCLUSIONS) {
   })
 }
 
-for (const text of ["這棟大樓可以飛喔", "不用申請就能作業喔", "[AIRSPACE]", "這需要由專人確認，我們會再回覆您。[QUICK_REPLY:我想報價]", "外牆有點髒。[QUICK_REPLY:我想報價,這裡可以飛嗎]", ...PLACED_BENEFITS]) {
+for (const text of ["這棟大樓可以飛喔", "不用申請就能作業喔", "[AIRSPACE]", "這需要由專人確認，我們會再回覆您。[QUICK_REPLY:我想報價]", "外牆有點髒。[QUICK_REPLY:我想報價,這裡可以飛嗎]", ...REVIEW_LEAKS]) {
   test(`a photo reply about flying becomes the fixed reply and alerts staff: ${text}`, async () => {
     aiText = text
     await send({ type: "image", id: "img1" })
@@ -197,16 +197,6 @@ test("after an airspace question, a reply that is nothing but yes never goes out
 
 test("ordinary AI replies pass unchanged", () => {
   for (const text of ORDINARY_REPLIES) assert.equal(guardFlyableClaim(text, []), text)
-})
-
-test("plain service talk stays blocked once a place or a go-ahead joins it, anywhere in the reply", () => {
-  const plain = ["無人機施工可以節省時間", "使用無人機可以清洗外牆", "我們可以用無人機或繩索施工", "使用無人機巡檢外牆，可以找出磁磚裂縫"]
-  for (const t of plain) {
-    assert.equal(guardFlyableClaim(t, []), t)
-    for (const extra of ["露台", "天井", "棚架下", "貴公司", "已確認", "查過了", "主管機關已點頭", "已排定", "沒問題", "都處理好了", "您放心"])
-      for (const reply of [`${extra}，${t}`, `${t}，${extra}`, `${extra}${t}`, `${extra}。${t}`, `${t}。${extra}。`, `${t}\n${extra}`])
-        assert.equal(guardFlyableClaim(reply, []), AIRSPACE_REPLY, reply)
-  }
 })
 
 test("follow-ups are recognised from the stored conversation; quote answers are not swallowed", () => {
